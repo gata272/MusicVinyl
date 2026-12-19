@@ -1,0 +1,461 @@
+import SwiftUI
+
+enum DiscStyle: String, CaseIterable, Identifiable {
+    case black = "ブラック"
+    case clear = "クリア"
+    case color = "カラー"
+    case picture = "ピクチャー"
+    var id: String { rawValue }
+}
+
+/// ターンテーブル一式（ジャケット・盤・トーンアーム）。
+/// 盤タップで再生/一時停止、盤を回すとスクラッチでシーク、
+/// ジャケットタップでジャケットが前に出る/戻る。
+struct TurntableView: View {
+    @ObservedObject var engine: SpinEngine
+    var artwork: UIImage?
+    var artworkAverage: (r: CGFloat, g: CGFloat, b: CGFloat)?
+    var discStyle: DiscStyle
+    var showJacket: Bool
+    @Binding var jacketFront: Bool
+    var onTapDisc: () -> Void
+    /// 盤を回した総角度（度、正=時計回り=早送り方向）
+    var onScrub: (Double) -> Void
+
+    @State private var scrubOffset: Double = 0
+    @State private var dragStartAngle: Double?
+    @State private var dragLastAngle: Double = 0
+    @State private var dragMoved: CGFloat = 0
+    @State private var dragStartTime = Date()
+
+    // ジオメトリ（辺Sに対する割合）。針は盤右側の溝を外周から内周へ進む。
+    private let centerRatio = CGPoint(x: 0.45, y: 0.52)
+    private let radiusRatio: CGFloat = 0.42
+    private let pivotRatio = CGPoint(x: 0.90, y: 0.10)
+    private let armLengthRatio: CGFloat = 0.46
+
+    var body: some View {
+        GeometryReader { geo in
+            let s = min(geo.size.width, geo.size.height)
+            ZStack {
+                if showJacket, !jacketFront {
+                    jacket(size: s * 0.64)
+                        .rotationEffect(.degrees(-5))
+                        .offset(x: -s * 0.17, y: -s * 0.15)
+                }
+                disc(size: s)
+                tonearm(size: s)
+                    .allowsHitTesting(false)
+                if showJacket, jacketFront {
+                    jacket(size: s * 0.72)
+                        .rotationEffect(.degrees(-2))
+                        .offset(x: -s * 0.10, y: -s * 0.02)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+            }
+            .frame(width: s, height: s)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.spring(response: 0.55, dampingFraction: 0.82), value: jacketFront)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    // MARK: - ジャケット
+
+    private func jacket(size: CGFloat) -> some View {
+        Group {
+            if let artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Color(white: 0.16)
+                    Image(systemName: "music.note")
+                        .font(.system(size: size * 0.18))
+                        .foregroundStyle(.white.opacity(0.35))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.55), radius: 24, x: 0, y: 14)
+        .contentShape(Rectangle())
+        .onTapGesture { jacketFront.toggle() }
+    }
+
+    // MARK: - 盤
+
+    private func disc(size s: CGFloat) -> some View {
+        let center = CGPoint(x: centerRatio.x * s, y: centerRatio.y * s)
+        let diameter = radiusRatio * 2 * s
+        return ZStack {
+            // プラッター
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [Color(white: 0.23), Color(white: 0.10)],
+                        center: .center, startRadius: diameter * 0.30, endRadius: diameter * 0.53
+                    )
+                )
+                .frame(width: diameter * 1.045, height: diameter * 1.045)
+                .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                .shadow(color: .black.opacity(0.6), radius: 30, x: 0, y: 18)
+
+            // 回る部分
+            ZStack {
+                discBase(diameter: diameter)
+                grooves(diameter: diameter)
+                label(diameter: diameter)
+            }
+            .frame(width: diameter, height: diameter)
+            .rotationEffect(.degrees(engine.angle + scrubOffset))
+
+            // 光の反射（回らない）
+            Circle()
+                .fill(
+                    AngularGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.00),
+                            .init(color: .white.opacity(0.10), location: 0.10),
+                            .init(color: .clear, location: 0.22),
+                            .init(color: .clear, location: 0.50),
+                            .init(color: .white.opacity(0.07), location: 0.60),
+                            .init(color: .clear, location: 0.72),
+                            .init(color: .clear, location: 1.00)
+                        ],
+                        center: .center
+                    )
+                )
+                .frame(width: diameter, height: diameter)
+                .blendMode(.screen)
+                .allowsHitTesting(false)
+
+            Circle()
+                .strokeBorder(.black.opacity(0.7), lineWidth: 1.5)
+                .frame(width: diameter, height: diameter)
+                .allowsHitTesting(false)
+
+            // スピンドル
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [Color(white: 0.92), Color(white: 0.45)],
+                        center: UnitPoint(x: 0.35, y: 0.35),
+                        startRadius: 1, endRadius: diameter * 0.035
+                    )
+                )
+                .frame(width: diameter * 0.045, height: diameter * 0.045)
+                .shadow(color: .black.opacity(0.5), radius: 2, x: 0, y: 1)
+                .allowsHitTesting(false)
+        }
+        .frame(width: s, height: s)
+        .contentShape(Circle().inset(by: -diameter * 0.02).path(in: CGRect(
+            x: center.x - diameter / 2, y: center.y - diameter / 2,
+            width: diameter, height: diameter
+        )))
+        .gesture(discGesture(size: s, center: center))
+    }
+
+    @ViewBuilder
+    private func discBase(diameter: CGFloat) -> some View {
+        switch discStyle {
+        case .black:
+            Circle().fill(
+                RadialGradient(
+                    colors: [Color(white: 0.13), Color(white: 0.045)],
+                    center: .center, startRadius: diameter * 0.1, endRadius: diameter * 0.5
+                )
+            )
+        case .color:
+            Circle().fill(
+                RadialGradient(
+                    colors: [tintColor(brightness: 0.85), tintColor(brightness: 0.42)],
+                    center: .center, startRadius: diameter * 0.1, endRadius: diameter * 0.5
+                )
+            )
+        case .clear:
+            ZStack {
+                Circle().fill(.white.opacity(0.10))
+                if let artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: diameter, height: diameter)
+                        .blur(radius: 26)
+                        .opacity(0.5)
+                        .clipShape(Circle())
+                }
+                Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1)
+            }
+        case .picture:
+            if let artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: diameter, height: diameter)
+                    .clipShape(Circle())
+            } else {
+                Circle().fill(Color(white: 0.10))
+            }
+        }
+    }
+
+    private func tintColor(brightness: CGFloat) -> Color {
+        guard let c = artworkAverage else {
+            return Color(red: 0.45 * brightness, green: 0.16 * brightness, blue: 0.20 * brightness)
+        }
+        // 彩度を少し上げて盤らしい色に
+        let maxC = max(c.r, c.g, c.b, 0.001)
+        let boost: CGFloat = 1.25
+        func adj(_ v: CGFloat) -> Double {
+            Double(min(1, (maxC + (v - maxC) * boost)) * brightness)
+        }
+        return Color(red: adj(c.r), green: adj(c.g), blue: adj(c.b))
+    }
+
+    private func grooves(diameter: CGFloat) -> some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            let outer = diameter * 0.485
+            let inner = diameter * (discStyle == .picture ? 0.13 : 0.175)
+            // 溝
+            var r = outer
+            var i = 0
+            while r > inner {
+                let isBand = i % 14 == 13 // 曲間の帯
+                let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+                context.stroke(
+                    Path(ellipseIn: rect),
+                    with: .color(.white.opacity(isBand ? 0.16 : (i % 2 == 0 ? 0.055 : 0.03))),
+                    lineWidth: isBand ? 2.2 : 0.8
+                )
+                r -= isBand ? 5 : 2.6
+                i += 1
+            }
+            // 外周のストロボドット（回転が見える目印）
+            let dotRadius = diameter * 0.492
+            for n in 0..<72 {
+                let a = Double(n) / 72 * 2 * .pi
+                let p = CGPoint(x: center.x + cos(a) * dotRadius, y: center.y + sin(a) * dotRadius)
+                let rect = CGRect(x: p.x - 1.6, y: p.y - 1.6, width: 3.2, height: 3.2)
+                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.28)))
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .allowsHitTesting(false)
+    }
+
+    private func label(diameter: CGFloat) -> some View {
+        let labelDiameter = diameter * (discStyle == .picture ? 0.24 : 0.34)
+        return ZStack {
+            if discStyle != .picture {
+                if let artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: labelDiameter, height: labelDiameter)
+                        .clipShape(Circle())
+                } else {
+                    Circle()
+                        .fill(tintColor(brightness: 0.9))
+                        .frame(width: labelDiameter, height: labelDiameter)
+                }
+                Circle()
+                    .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+                    .frame(width: labelDiameter, height: labelDiameter)
+                Circle()
+                    .strokeBorder(.black.opacity(0.25), lineWidth: 6)
+                    .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
+            } else {
+                Circle()
+                    .fill(.black.opacity(0.35))
+                    .frame(width: labelDiameter, height: labelDiameter)
+                Circle()
+                    .strokeBorder(.white.opacity(0.4), lineWidth: 1)
+                    .frame(width: labelDiameter, height: labelDiameter)
+            }
+            // センターホール
+            Circle()
+                .fill(Color(white: 0.08))
+                .frame(width: diameter * 0.052, height: diameter * 0.052)
+        }
+        .allowsHitTesting(false)
+    }
+
+    // MARK: - 盤ジェスチャ（タップ=再生/停止、回す=スクラッチ）
+
+    private func discGesture(size s: CGFloat, center: CGPoint) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                let angle = atan2(value.location.y - center.y, value.location.x - center.x) * 180 / .pi
+                if dragStartAngle == nil {
+                    dragStartAngle = angle
+                    dragLastAngle = angle
+                    dragMoved = 0
+                    dragStartTime = Date()
+                    scrubOffset = 0
+                }
+                dragMoved = max(dragMoved, hypot(value.translation.width, value.translation.height))
+                if dragMoved > 10 {
+                    engine.isScrubbing = true
+                    var delta = angle - dragLastAngle
+                    if delta > 180 { delta -= 360 }
+                    if delta < -180 { delta += 360 }
+                    scrubOffset += delta
+                }
+                dragLastAngle = angle
+            }
+            .onEnded { _ in
+                let wasScrub = engine.isScrubbing
+                let total = scrubOffset
+                engine.isScrubbing = false
+                dragStartAngle = nil
+                if wasScrub, abs(total) > 4 {
+                    engine.rotate(by: total)
+                    scrubOffset = 0
+                    onScrub(total)
+                } else {
+                    scrubOffset = 0
+                    if dragMoved < 10, Date().timeIntervalSince(dragStartTime) < 0.4 {
+                        onTapDisc()
+                    }
+                }
+            }
+    }
+
+    // MARK: - トーンアーム
+
+    private func tonearm(size s: CGFloat) -> some View {
+        Canvas { context, _ in
+            let center = CGPoint(x: centerRatio.x * s, y: centerRatio.y * s)
+            let radius = radiusRatio * s
+            let pivot = CGPoint(x: pivotRatio.x * s, y: pivotRatio.y * s)
+            let armLength = armLengthRatio * s
+
+            // 溝上の針位置（外周0.92R → 内周0.42R）
+            let grooveRadius = radius * (0.92 - 0.50 * engine.progressFraction)
+            let groove = needlePoint(center: center, pivot: pivot,
+                                     grooveRadius: grooveRadius, armLength: armLength)
+            // アームレスト位置
+            let restAngle = 88.0 * .pi / 180
+            let rest = CGPoint(x: pivot.x + cos(restAngle) * armLength,
+                               y: pivot.y + sin(restAngle) * armLength)
+            // 浮き具合→レストへの寄り（小さい浮きでは少しだけ外へ）
+            let lift = engine.armLift
+            let blend = lift <= 0.55 ? lift * 0.18 : 0.099 + (lift - 0.55) / 0.45 * 0.901
+            let needle = CGPoint(
+                x: groove.x + (rest.x - groove.x) * blend,
+                y: groove.y + (rest.y - groove.y) * blend
+            )
+            let armAngle = atan2(needle.y - pivot.y, needle.x - pivot.x)
+
+            // アームレストの柱
+            let postRect = CGRect(x: rest.x - 5, y: rest.y - 5, width: 10, height: 10)
+            context.fill(Path(ellipseIn: postRect), with: .color(Color(white: 0.30)))
+            context.stroke(Path(ellipseIn: postRect), with: .color(.white.opacity(0.25)), lineWidth: 1)
+
+            // 影（浮くほど離れる）
+            let shadowOffset = CGPoint(x: 3 + lift * 9, y: 5 + lift * 13)
+            var shadowPath = Path()
+            shadowPath.move(to: CGPoint(x: pivot.x + shadowOffset.x, y: pivot.y + shadowOffset.y))
+            shadowPath.addLine(to: CGPoint(x: needle.x + shadowOffset.x, y: needle.y + shadowOffset.y))
+            context.stroke(shadowPath, with: .color(.black.opacity(0.35 - lift * 0.12)),
+                           style: StrokeStyle(lineWidth: 8, lineCap: .round))
+
+            // カウンターウェイト（支点の反対側）
+            let tail = CGPoint(x: pivot.x - cos(armAngle) * s * 0.085,
+                               y: pivot.y - sin(armAngle) * s * 0.085)
+            var tailPath = Path()
+            tailPath.move(to: pivot)
+            tailPath.addLine(to: tail)
+            context.stroke(tailPath, with: .color(Color(white: 0.55)),
+                           style: StrokeStyle(lineWidth: 9, lineCap: .round))
+            let weightR = s * 0.034
+            let weightRect = CGRect(x: tail.x - weightR, y: tail.y - weightR,
+                                    width: weightR * 2, height: weightR * 2)
+            context.fill(
+                Path(ellipseIn: weightRect),
+                with: .radialGradient(
+                    Gradient(colors: [Color(white: 0.42), Color(white: 0.16)]),
+                    center: CGPoint(x: tail.x - weightR * 0.3, y: tail.y - weightR * 0.3),
+                    startRadius: 1, endRadius: weightR * 1.4
+                )
+            )
+            context.stroke(Path(ellipseIn: weightRect), with: .color(.white.opacity(0.22)), lineWidth: 1)
+
+            // アームチューブ
+            var armPath = Path()
+            armPath.move(to: pivot)
+            armPath.addLine(to: needle)
+            context.stroke(armPath, with: .color(Color(white: 0.72)),
+                           style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+            var highlightPath = Path()
+            highlightPath.move(to: CGPoint(x: pivot.x - 1.2, y: pivot.y - 1.2))
+            highlightPath.addLine(to: CGPoint(x: needle.x - 1.2, y: needle.y - 1.2))
+            context.stroke(highlightPath, with: .color(.white.opacity(0.55)),
+                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+
+            // ヘッドシェル（アームに対して少し角度をつける）
+            let shellAngle = armAngle + 0.38
+            let shellLength = s * 0.082
+            let shellEnd = CGPoint(x: needle.x + cos(shellAngle) * shellLength * 0.35,
+                                   y: needle.y + sin(shellAngle) * shellLength * 0.35)
+            let shellStart = CGPoint(x: needle.x - cos(shellAngle) * shellLength * 0.65,
+                                     y: needle.y - sin(shellAngle) * shellLength * 0.65)
+            var shellPath = Path()
+            shellPath.move(to: shellStart)
+            shellPath.addLine(to: shellEnd)
+            context.stroke(shellPath, with: .color(Color(red: 0.85, green: 0.32, blue: 0.18)),
+                           style: StrokeStyle(lineWidth: 13, lineCap: .round))
+            // 針先
+            let tipRect = CGRect(x: needle.x - 2.5, y: needle.y - 2.5, width: 5, height: 5)
+            context.fill(Path(ellipseIn: tipRect), with: .color(.white))
+
+            // 支点ベース
+            let baseR = s * 0.052
+            let baseRect = CGRect(x: pivot.x - baseR, y: pivot.y - baseR,
+                                  width: baseR * 2, height: baseR * 2)
+            context.fill(
+                Path(ellipseIn: baseRect),
+                with: .radialGradient(
+                    Gradient(colors: [Color(white: 0.38), Color(white: 0.13)]),
+                    center: CGPoint(x: pivot.x - baseR * 0.35, y: pivot.y - baseR * 0.35),
+                    startRadius: 1, endRadius: baseR * 1.5
+                )
+            )
+            context.stroke(Path(ellipseIn: baseRect), with: .color(.white.opacity(0.28)), lineWidth: 1)
+            let capR = s * 0.020
+            let capRect = CGRect(x: pivot.x - capR, y: pivot.y - capR, width: capR * 2, height: capR * 2)
+            context.fill(
+                Path(ellipseIn: capRect),
+                with: .radialGradient(
+                    Gradient(colors: [Color(white: 0.95), Color(white: 0.50)]),
+                    center: CGPoint(x: pivot.x - capR * 0.3, y: pivot.y - capR * 0.3),
+                    startRadius: 1, endRadius: capR * 1.4
+                )
+            )
+        }
+        .frame(width: s, height: s)
+    }
+
+    /// 盤中心からgrooveRadius、支点からarmLengthの交点（盤の右側）
+    private func needlePoint(center: CGPoint, pivot: CGPoint,
+                             grooveRadius: CGFloat, armLength: CGFloat) -> CGPoint {
+        let dx = pivot.x - center.x
+        let dy = pivot.y - center.y
+        let d = hypot(dx, dy)
+        let a = (d * d + grooveRadius * grooveRadius - armLength * armLength) / (2 * d)
+        let h = sqrt(max(0, grooveRadius * grooveRadius - a * a))
+        let ux = dx / d
+        let uy = dy / d
+        let bx = center.x + a * ux
+        let by = center.y + a * uy
+        // 盤の右側の交点
+        return CGPoint(x: bx - h * uy, y: by + h * ux)
+    }
+}
