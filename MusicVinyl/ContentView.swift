@@ -20,26 +20,38 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             background
-            VStack(spacing: 0) {
-                topBar
-                TurntableView(
-                    engine: engine,
-                    artwork: spotify.artwork,
-                    artworkAverage: spotify.artworkAverage,
-                    discStyle: discStyle,
-                    showJacket: showJacket,
-                    jacketFront: $jacketFront,
-                    onTapDisc: togglePlayPause,
-                    onScrub: scrubSeek
-                )
-                .padding(.horizontal, 10)
-                trackInfo
-                Spacer(minLength: 8)
-                progressBar
-                controls
-                    .padding(.bottom, 18)
+            GeometryReader { geo in
+                // 盤は残りの高さに収まる大きさまで自動で縮む。
+                // （固定サイズだと曲情報・歌詞が増えたときに
+                //   上部の設定ボタンが画面外へ押し出されてしまう）
+                let reserved: CGFloat = 48 + 126 + 54 + 112 + 20
+                let side = max(220, min(geo.size.width - 64, geo.size.height - reserved))
+                VStack(spacing: 0) {
+                    topBar
+                        .layoutPriority(1)
+                    TurntableView(
+                        engine: engine,
+                        artwork: spotify.artwork,
+                        artworkAverage: spotify.artworkAverage,
+                        discStyle: discStyle,
+                        showJacket: showJacket,
+                        jacketFront: $jacketFront,
+                        onTapDisc: togglePlayPause,
+                        onScrub: scrubSeek
+                    )
+                    .frame(width: side, height: side)
+                    .frame(maxWidth: .infinity)
+                    trackInfo
+                        .frame(height: 126, alignment: .top)
+                    Spacer(minLength: 4)
+                    progressBar
+                    controls
+                        .padding(.bottom, 14)
+                        .layoutPriority(1)
+                }
+                .padding(.horizontal, 22)
+                .frame(width: geo.size.width, height: geo.size.height)
             }
-            .padding(.horizontal, 22)
         }
         .onAppear {
             engine.targetDegreesPerSecond = spinSpeed
