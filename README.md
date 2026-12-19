@@ -1,0 +1,2 @@
+# MusicVinyl
+Spotify再生をレコードプレーヤーの姿で眺める自作IPA（MusicRain姉妹アプリ）
