@@ -1,0 +1,401 @@
+import SwiftUI
+import UIKit
+
+struct ContentView: View {
+    @StateObject private var spotify = SpotifyClient()
+    @StateObject private var lyrics = LyricsClient()
+    @StateObject private var engine = SpinEngine()
+
+    @AppStorage("discStyle") private var discStyleRaw = DiscStyle.black.rawValue
+    @AppStorage("spinSpeed") private var spinSpeed = 200.0 // 度/秒（33⅓rpm）
+    @AppStorage("showLyrics") private var showLyrics = true
+    @AppStorage("showJacket") private var showJacket = true
+
+    @State private var jacketFront = false
+    @State private var showSettings = false
+    @State private var seekDragFraction: Double?
+
+    private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .black }
+
+    var body: some View {
+        ZStack {
+            background
+            VStack(spacing: 0) {
+                topBar
+                TurntableView(
+                    engine: engine,
+                    artwork: spotify.artwork,
+                    artworkAverage: spotify.artworkAverage,
+                    discStyle: discStyle,
+                    showJacket: showJacket,
+                    jacketFront: $jacketFront,
+                    onTapDisc: togglePlayPause,
+                    onScrub: scrubSeek
+                )
+                .padding(.horizontal, 10)
+                trackInfo
+                Spacer(minLength: 8)
+                progressBar
+                controls
+                    .padding(.bottom, 18)
+            }
+            .padding(.horizontal, 22)
+        }
+        .onAppear {
+            engine.targetDegreesPerSecond = spinSpeed
+            engine.start()
+            engine.update(track: spotify.track)
+            spotify.startPolling()
+        }
+        .onDisappear {
+            engine.stop()
+            spotify.stopPolling()
+        }
+        .onChange(of: spotify.track) { _, newTrack in
+            engine.update(track: newTrack)
+            Task { await lyrics.trackChanged(newTrack) }
+        }
+        .onChange(of: spinSpeed) { _, newValue in
+            engine.targetDegreesPerSecond = newValue
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            engine.start()
+            spotify.startPolling()
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(
+                spotify: spotify,
+                discStyleRaw: $discStyleRaw,
+                spinSpeed: $spinSpeed,
+                showLyrics: $showLyrics,
+                showJacket: $showJacket
+            )
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    // MARK: - 背景
+
+    private var background: some View {
+        ZStack {
+            Color.black
+            if let artwork = spotify.artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 70)
+                    .opacity(0.55)
+                    .ignoresSafeArea()
+            }
+            LinearGradient(
+                colors: [.black.opacity(0.25), .black.opacity(0.72)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .ignoresSafeArea()
+        }
+        .animation(.easeInOut(duration: 0.8), value: spotify.track?.id)
+    }
+
+    // MARK: - 上部バー
+
+    private var topBar: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("MusicVinyl")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Text(spotify.status)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            Spacer()
+            if showJacket {
+                Button {
+                    jacketFront.toggle()
+                } label: {
+                    Image(systemName: jacketFront ? "opticaldisc" : "square.stack")
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .frame(width: 40, height: 40)
+                        .background(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                }
+            }
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 40, height: 40)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+
+    // MARK: - 曲情報と歌詞
+
+    private var trackInfo: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let track = spotify.track {
+                Text(track.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(track.artist + (track.albumName.isEmpty ? "" : " — \(track.albumName)"))
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+                if showLyrics {
+                    lyricLine(track: track)
+                }
+                if let next = spotify.nextTrackTitle {
+                    Text("次: \(next)")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                        .padding(.top, 2)
+                }
+            } else if spotify.isConnected {
+                Text("再生中の曲がありません")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text("Spotifyで再生を始めると、針が落ちて盤が回ります")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.6))
+            } else {
+                Text("Spotify未接続")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text("右上の歯車から、MusicRainと同じClient IDで接続できます")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 14)
+    }
+
+    private func lyricLine(track: TrackInfo) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.4)) { context in
+            let progress = track.interpolatedProgressMs(now: context.date)
+            Group {
+                if lyrics.trackID == track.id,
+                   let index = lyrics.currentIndex(progressMs: progress),
+                   case .synced(let lines) = lyrics.state {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(.white.opacity(0.95))
+                            .lineLimit(1)
+                        if index + 1 < lines.count {
+                            Text(lines[index + 1].text)
+                                .font(.footnote)
+                                .foregroundStyle(.white.opacity(0.45))
+                                .lineLimit(1)
+                        }
+                    }
+                } else {
+                    // 高さを固定してレイアウトを揺らさない
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(" ").font(.body.weight(.medium))
+                        Text(" ").font(.footnote)
+                    }
+                }
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    // MARK: - プログレス
+
+    private var progressBar: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let track = spotify.track
+            let duration = track?.durationMs ?? 0
+            let progress = track?.interpolatedProgressMs(now: context.date) ?? 0
+            let fraction = seekDragFraction
+                ?? (duration > 0 ? Double(progress) / Double(duration) : 0)
+            VStack(spacing: 5) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.22))
+                        Capsule().fill(.white)
+                            .frame(width: geo.size.width * fraction)
+                        Circle().fill(.white)
+                            .frame(width: 13, height: 13)
+                            .offset(x: geo.size.width * fraction - 6.5)
+                            .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+                    }
+                    .frame(height: 5)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                seekDragFraction = min(1, max(0, value.location.x / geo.size.width))
+                            }
+                            .onEnded { _ in
+                                if let f = seekDragFraction, duration > 0 {
+                                    Task { await spotify.seek(positionMs: Int(f * Double(duration))) }
+                                }
+                                seekDragFraction = nil
+                            }
+                    )
+                }
+                .frame(height: 26)
+                HStack {
+                    Text(timeText(ms: Int(fraction * Double(duration))))
+                    Spacer()
+                    Text("-" + timeText(ms: max(0, duration - Int(fraction * Double(duration)))))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+    }
+
+    private func timeText(ms: Int) -> String {
+        let sec = max(0, ms / 1000)
+        return "\(sec / 60):\(String(format: "%02d", sec % 60))"
+    }
+
+    // MARK: - 操作
+
+    private var controls: some View {
+        HStack(spacing: 0) {
+            Button {
+                Task { await spotify.toggleLike() }
+            } label: {
+                Image(systemName: spotify.isLiked == true ? "heart.fill" : "heart")
+                    .font(.system(size: 21))
+                    .foregroundStyle(spotify.isLiked == true ? Color(red: 0.92, green: 0.30, blue: 0.38) : .white.opacity(0.85))
+                    .frame(width: 56, height: 56)
+            }
+            Spacer()
+            Button {
+                Task { await spotify.previous() }
+            } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.white)
+                    .frame(width: 60, height: 60)
+            }
+            Button(action: togglePlayPause) {
+                Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(width: 68, height: 68)
+                    .background(.white, in: Circle())
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+            }
+            .padding(.horizontal, 14)
+            Button {
+                Task { await spotify.next() }
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.white)
+                    .frame(width: 60, height: 60)
+            }
+            Spacer()
+            // 左のお気に入りと釣り合わせるための余白
+            Color.clear.frame(width: 56, height: 56)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+        .padding(.top, 10)
+    }
+
+    private func togglePlayPause() {
+        guard spotify.isConnected else {
+            showSettings = true
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            if spotify.track?.isPlaying == true {
+                await spotify.pause()
+            } else {
+                await spotify.play()
+            }
+        }
+    }
+
+    /// 盤を1回転させると15秒分シークする
+    private func scrubSeek(totalDegrees: Double) {
+        guard let track = spotify.track, track.durationMs > 0 else { return }
+        let deltaMs = Int(totalDegrees / 360 * 15_000)
+        let current = track.interpolatedProgressMs(now: Date())
+        let target = min(track.durationMs - 500, max(0, current + deltaMs))
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task { await spotify.seek(positionMs: target) }
+    }
+}
+
+// MARK: - 設定
+
+private struct SettingsView: View {
+    @ObservedObject var spotify: SpotifyClient
+    @Binding var discStyleRaw: String
+    @Binding var spinSpeed: Double
+    @Binding var showLyrics: Bool
+    @Binding var showJacket: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Spotify") {
+                    TextField("Client ID", text: $spotify.clientID)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    if spotify.isConnected {
+                        Button("接続を解除", role: .destructive) { spotify.disconnect() }
+                    } else {
+                        Button("Spotifyに接続") { spotify.connect() }
+                    }
+                    Text(spotify.status)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("MusicRainと同じClient IDがそのまま使えます。Redirect URIもMusicRain用の glassrain://callback を流用するので、Spotify側の登録変更は不要です。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("盤") {
+                    Picker("デザイン", selection: $discStyleRaw) {
+                        ForEach(DiscStyle.allCases) { style in
+                            Text(style.rawValue).tag(style.rawValue)
+                        }
+                    }
+                    Picker("回転速度", selection: $spinSpeed) {
+                        Text("ゆっくり").tag(60.0)
+                        Text("33⅓ rpm").tag(200.0)
+                        Text("45 rpm").tag(270.0)
+                    }
+                    Toggle("ジャケットを表示", isOn: $showJacket)
+                }
+                Section("表示") {
+                    Toggle("歌詞（LRCLIB）", isOn: $showLyrics)
+                }
+                Section {
+                    Text("盤をタップで再生/一時停止、盤を回すとスクラッチでシーク（1回転=15秒）、ジャケットをタップで前に出ます。針は再生位置に合わせて外周から内周へ進みます。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完了") { dismiss() }
+                }
+            }
+        }
+    }
+}
