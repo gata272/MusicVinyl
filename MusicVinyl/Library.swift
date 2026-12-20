@@ -176,10 +176,21 @@ extension SpotifyClient {
     func playContext(_ item: LibraryItem, offset: Int) async {
         let body: [String: Any] = [
             "context_uri": item.uri,
-            "offset": ["position": offset]
+            "offset": ["position": offset],
+            "position_ms": 0
         ]
         let data = try? JSONSerialization.data(withJSONObject: body)
-        await playerCommand(method: "PUT", path: "/me/player/play", body: data)
+        // アクティブなデバイスがないと404になるため、デバイスを指定する
+        var path = "/me/player/play"
+        if let (devData, code) = await api("/me/player/devices"), code == 200,
+           let json = try? JSONSerialization.jsonObject(with: devData) as? [String: Any],
+           let devices = json["devices"] as? [[String: Any]], !devices.isEmpty {
+            let device = devices.first(where: { ($0["is_active"] as? Bool) == true }) ?? devices[0]
+            if let deviceId = device["id"] as? String {
+                path += "?device_id=\(deviceId)"
+            }
+        }
+        await playerCommand(method: "PUT", path: path, body: data)
     }
 
     // MARK: - キュー
