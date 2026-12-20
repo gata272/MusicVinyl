@@ -249,6 +249,7 @@ struct DetailView: View {
 /// キュー画面。ジャケットと次に流れる曲、シャッフル/リピート。
 struct QueueView: View {
     @ObservedObject var spotify: SpotifyClient
+    var isActive: Bool = false
     var onBack: () -> Void
 
     @State private var rows: [QueueRow] = []
@@ -362,8 +363,17 @@ struct QueueView: View {
             }
         }
         .task {
-            rows = await spotify.fetchQueue()
-            loading = false
+            if isActive { await reload() }
         }
+        .onChange(of: isActive) { _, active in
+            // 画面は保持されたままなので、開くたびに取り直す
+            if active { Task { await reload() } }
+        }
+    }
+
+    private func reload() async {
+        loading = rows.isEmpty
+        rows = await spotify.fetchQueue()
+        loading = false
     }
 }
