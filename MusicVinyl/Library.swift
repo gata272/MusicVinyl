@@ -189,12 +189,12 @@ extension SpotifyClient {
               let queue = decode(QueueFull.self, from: data) else { return [] }
         var rows: [QueueRow] = []
         if let current = queue.currentlyPlaying, let id = current.id {
-            rows.append(QueueRow(id: "current-\(id)", name: current.name,
+            rows.append(QueueRow(id: "current-\(id)", name: current.name ?? "",
                                  artist: current.artists?.map(\.name).joined(separator: ", ") ?? ""))
         }
         rows += queue.queue.enumerated().compactMap { i, t in
             guard let id = t.id else { return nil }
-            return QueueRow(id: id + "-\(i)", name: t.name,
+            return QueueRow(id: id + "-\(i)", name: t.name ?? "",
                             artist: t.artists?.map(\.name).joined(separator: ", ") ?? "")
         }
         return rows
@@ -297,7 +297,7 @@ private struct QueueFull: Decodable {
     let queue: [Track]
     struct Track: Decodable {
         let id: String?
-        let name: String
+        let name: String?
         let artists: [ArtistObject]?
     }
 }
