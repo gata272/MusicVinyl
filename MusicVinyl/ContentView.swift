@@ -13,6 +13,7 @@ struct ContentView: View {
 
     @State private var jacketFront = false
     @State private var showSettings = false
+    @State private var showFullLyrics = false
     @State private var seekDragFraction: Double?
 
     enum Screen { case player, library, detail, queue }
@@ -52,7 +53,7 @@ struct ContentView: View {
                     .allowsHitTesting(screen == .detail)
                 }
 
-                QueueView(spotify: spotify) {
+                QueueView(spotify: spotify, isActive: screen == .queue) {
                     withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = queueReturn }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -105,6 +106,11 @@ struct ContentView: View {
                 showJacket: $showJacket
             )
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showFullLyrics) {
+            FullLyricsView(spotify: spotify, lyrics: lyrics)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -324,6 +330,8 @@ struct ContentView: View {
                     .lineLimit(1)
                 if showLyrics && !compact {
                     lyricLine(track: track)
+                        .contentShape(Rectangle())
+                        .onTapGesture { showFullLyrics = true }
                 }
                 if !compact, let next = spotify.nextTrackTitle {
                     Text("次: \(next)")
@@ -491,12 +499,13 @@ struct ContentView: View {
     private var controls: some View {
         HStack(spacing: 0) {
             Button {
-                Task { await spotify.toggleLike() }
+                Task { await spotify.setShuffle(!spotify.shuffleOn) }
             } label: {
-                Image(systemName: spotify.isLiked == true ? "heart.fill" : "heart")
-                    .font(.system(size: 21))
-                    .foregroundStyle(spotify.isLiked == true ? Color(red: 0.92, green: 0.30, blue: 0.38) : .white.opacity(0.85))
-                    .frame(width: 46, height: 56)
+                Image(systemName: "shuffle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(spotify.shuffleOn ? .black : .white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .background(spotify.shuffleOn ? Color.white : Color.clear, in: Circle())
             }
             Spacer(minLength: 0)
             Button {
@@ -505,7 +514,7 @@ struct ContentView: View {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 24))
                     .foregroundStyle(.white)
-                    .frame(width: 50, height: 60)
+                    .frame(width: 46, height: 60)
             }
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
@@ -515,18 +524,34 @@ struct ContentView: View {
                     .background(.white, in: Circle())
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 6)
             Button {
                 Task { await spotify.next() }
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 24))
                     .foregroundStyle(.white)
-                    .frame(width: 50, height: 60)
+                    .frame(width: 46, height: 60)
             }
             Spacer(minLength: 0)
-            // 左のお気に入りと釣り合わせるための余白
-            Color.clear.frame(width: 46, height: 56)
+            Button {
+                Task { await spotify.cycleRepeat() }
+            } label: {
+                Image(systemName: spotify.repeatMode == "track" ? "repeat.1" : "repeat")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(spotify.repeatMode == "off" ? .white.opacity(0.85) : .black)
+                    .frame(width: 40, height: 40)
+                    .background(spotify.repeatMode == "off" ? Color.clear : Color.white, in: Circle())
+            }
+            Button {
+                queueReturn = .player
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .queue }
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 40, height: 40)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -619,6 +644,117 @@ private struct SettingsView: View {
                     Button("完了") { dismiss() }
                 }
             }
+        }
+    }
+}
+
+
+/// 歌詞タップで開く全歌詞表示。現在行をハイライトして自動スクロールし、
+/// 行タップでその位置へシークする。
+private struct FullLyricsView: View {
+    @ObservedObject var spotify: SpotifyClient
+    @ObservedObject var lyrics: LyricsClient
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .ignoresSafeArea()
+                .overlay {
+                    if let artwork = spotify.artwork {
+                        Image(uiImage: artwork)
+                            .resizable()
+                            .scaledToFill()
+                            .blur(radius: 80)
+                            .opacity(0.5)
+                    }
+                }
+                .overlay { Color.black.opacity(0.45).ignoresSafeArea() }
+                .clipped()
+
+            VStack(spacing: 0) {
+                VStack(spacing: 3) {
+                    Text(spotify.track?.title ?? "")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(spotify.track?.artist ?? "")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.65))
+                        .lineLimit(1)
+                }
+                .padding(.top, 22)
+                .padding(.bottom, 14)
+                .padding(.horizontal, 24)
+
+                content
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch lyrics.state {
+        case .synced(let lines):
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                let progress = spotify.track?.interpolatedProgressMs(now: context.date) ?? 0
+                let current = lyrics.currentIndex(progressMs: progress)
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(alignment: .leading, spacing: 18) {
+                            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                Text(line.text.isEmpty ? "♪" : line.text)
+                                    .font(.title3.weight(index == current ? .bold : .medium))
+                                    .foregroundStyle(.white.opacity(index == current ? 1 : 0.45))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        Task { await spotify.seek(positionMs: line.timeMs) }
+                                    }
+                                    .id(index)
+                            }
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 30)
+                    }
+                    .onChange(of: current) { _, newValue in
+                        if let newValue {
+                            withAnimation(.easeInOut(duration: 0.45)) {
+                                proxy.scrollTo(newValue, anchor: .center)
+                            }
+                        }
+                    }
+                    .onAppear {
+                        if let current {
+                            proxy.scrollTo(current, anchor: .center)
+                        }
+                    }
+                }
+            }
+        case .plain(let text):
+            ScrollView(showsIndicators: false) {
+                Text(text)
+                    .font(.body)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 30)
+            }
+        case .loading:
+            Spacer()
+            ProgressView().tint(.white)
+            Spacer()
+        case .instrumental:
+            message("インストゥルメンタルです")
+        default:
+            message("歌詞が見つかりませんでした")
+        }
+    }
+
+    private func message(_ text: String) -> some View {
+        VStack {
+            Spacer()
+            Text(text).foregroundStyle(.white.opacity(0.65))
+            Spacer()
         }
     }
 }
