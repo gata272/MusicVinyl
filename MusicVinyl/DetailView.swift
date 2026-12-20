@@ -12,11 +12,17 @@ struct DetailView: View {
     @State private var liked: [String: Bool] = [:]
     @State private var loading = true
     @State private var background: Color = Color(white: 0.14)
+    @State private var isLight = false
+
+    /// 明るいジャケットでは黒文字、暗いジャケットでは白文字
+    private var fg: Color { isLight ? .black : .white }
 
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [background, background.opacity(0.55), .black.opacity(0.85)],
+                colors: isLight
+                    ? [background, Color(white: 0.93), Color(white: 0.82)]
+                    : [background, background.opacity(0.55), .black.opacity(0.85)],
                 startPoint: .top, endPoint: .bottom
             )
             .ignoresSafeArea()
@@ -45,7 +51,6 @@ struct DetailView: View {
                         jacket(size: min(geo.size.width * 0.62, 300))
                             .padding(.top, 4)
                         titleBlock
-                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 16)
                         playButtons
                             .padding(.top, 12)
@@ -70,7 +75,7 @@ struct DetailView: View {
         Button(action: onBack) {
             Image(systemName: "chevron.left")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(fg)
                 .frame(width: 40, height: 40)
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
@@ -103,16 +108,23 @@ struct DetailView: View {
     }
 
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(spacing: 3) {
             Text(item.name)
                 .font(.title3.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(fg)
+                .multilineTextAlignment(.center)
                 .lineLimit(2)
-            Text(item.subtitle + (item.totalTracks > 0 ? " ・ \(item.totalTracks)曲" : ""))
+            Text(item.subtitle)
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(fg.opacity(0.65))
                 .lineLimit(1)
+            if let year = item.releaseYear {
+                Text(year)
+                    .font(.footnote)
+                    .foregroundStyle(fg.opacity(0.5))
+            }
         }
+        .frame(maxWidth: .infinity)
     }
 
     private var playButtons: some View {
@@ -121,12 +133,12 @@ struct DetailView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task { await spotify.playContext(item, offset: 0) }
             } label: {
-                Label("再生", systemImage: "play.fill")
+                Text("再生")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 10)
-                    .background(.white, in: Capsule())
+                    .foregroundStyle(fg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .overlay(Capsule().strokeBorder(fg.opacity(0.55), lineWidth: 1.2))
             }
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -135,26 +147,24 @@ struct DetailView: View {
                     await spotify.playContext(item, offset: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count))
                 }
             } label: {
-                Label("シャッフル", systemImage: "shuffle")
+                Text("シャッフル再生")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                    .foregroundStyle(fg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .overlay(Capsule().strokeBorder(fg.opacity(0.55), lineWidth: 1.2))
             }
-            Spacer()
         }
     }
 
     private var trackList: some View {
         ScrollView {
             if loading {
-                ProgressView().tint(.white).padding(.top, 30)
+                ProgressView().tint(fg).padding(.top, 30)
             } else if tracks.isEmpty {
                 Text("曲リストを取得できませんでした")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(fg.opacity(0.6))
                     .padding(.top, 30)
             } else {
                 LazyVStack(spacing: 0) {
@@ -173,43 +183,43 @@ struct DetailView: View {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             Task { await spotify.playContext(item, offset: row.index) }
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "heart.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(fg.opacity(0.85))
+                    .opacity(liked[row.id] == true ? 1 : 0)
+                    .frame(width: 14)
                 if isCurrent {
                     Image(systemName: spotify.track?.isPlaying == true ? "waveform" : "pause.fill")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(fg)
                         .frame(width: 26)
                 } else {
                     Text("\(row.index + 1)")
                         .font(.footnote.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(fg.opacity(0.55))
                         .frame(width: 26)
-                }
-                if liked[row.id] == true {
-                    Image(systemName: "heart.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.85))
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.name)
                         .font(.subheadline.weight(isCurrent ? .bold : .regular))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(fg)
                         .lineLimit(1)
                     if item.kind == .playlist {
                         Text(row.artist)
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(fg.opacity(0.55))
                             .lineLimit(1)
                     }
                 }
                 Spacer()
                 Text(durationText(row.durationMs))
                     .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(fg.opacity(0.55))
             }
             .padding(.vertical, 9)
             .padding(.horizontal, 8)
-            .background(isCurrent ? Color.white.opacity(0.14) : Color.clear,
+            .background(isCurrent ? fg.opacity(0.12) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -218,7 +228,7 @@ struct DetailView: View {
 
     private func durationText(_ ms: Int) -> String {
         let sec = ms / 1000
-        return "\(sec / 60):\(String(format: "%02d", sec % 60))"
+        return "\(sec / 60)'\(String(format: "%02d", sec % 60))\""
     }
 
     private func loadBackgroundColor() async {
@@ -226,8 +236,12 @@ struct DetailView: View {
               let (data, _) = try? await URLSession.shared.data(from: url),
               let image = UIImage(data: data),
               let c = image.averageColor() else { return }
+        let luminance = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
         withAnimation(.easeInOut(duration: 0.6)) {
-            background = Color(red: Double(c.r * 0.72), green: Double(c.g * 0.72), blue: Double(c.b * 0.72))
+            isLight = luminance > 0.62
+            background = isLight
+                ? Color(red: Double(min(1, c.r * 1.06)), green: Double(min(1, c.g * 1.06)), blue: Double(min(1, c.b * 1.06)))
+                : Color(red: Double(c.r * 0.72), green: Double(c.g * 0.72), blue: Double(c.b * 0.72))
         }
     }
 }
