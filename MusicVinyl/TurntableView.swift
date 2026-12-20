@@ -131,7 +131,7 @@ struct TurntableView: View {
 
             // 回る部分
             ZStack {
-                discBase(diameter: diameter)
+                discBaseFramed(diameter: diameter)
                 pattern(diameter: diameter)
                 grooves(diameter: diameter)
                 label(diameter: diameter)
@@ -237,6 +237,12 @@ struct TurntableView: View {
         case .auto:
             Circle().fill(Color(white: 0.08))
         }
+    }
+
+    private func discBaseFramed(diameter: CGFloat) -> some View {
+        discBase(diameter: diameter)
+            .frame(width: diameter, height: diameter)
+            .clipShape(Circle())
     }
 
     /// 模様レイヤー（曲IDを種にした決定的な疑似乱数で描く）
