@@ -301,14 +301,14 @@ struct LibraryView: View {
     }
 
     /// 棚の1枚。ジャケット面と背表紙は直角の2面として描く。
-    /// 角度θ = -90 + t*27（tは中央からの距離、-1上〜+1下）。
+    /// 角度θ = -90 - t*27（背表紙側の辺が手前で最大）（tは中央からの距離、-1上〜+1下）。
     /// 中央(t=0)ではジャケット面が真横になり背表紙だけ読める。
     /// 上(t<0)では下面、下(t>0)では上面が見える。
     private func shelfItem(_ item: LibraryItem, width: CGFloat, t: Double) -> some View {
         ZStack {
             // ジャケット面
             jacketImage(item)
-                .frame(width: width, height: width)
+                .frame(width: width * 0.90, height: width * 0.90)
                 .rotationEffect(.degrees(t < 0 ? 90 : -90))
                 .overlay(
                     LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
@@ -318,7 +318,7 @@ struct LibraryView: View {
                     LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
-                .rotation3DEffect(.degrees(-90 + t * 27), axis: (x: 1, y: 0, z: 0),
+                .rotation3DEffect(.degrees(-90 - t * 27), axis: (x: 1, y: 0, z: 0),
                                   anchor: .center, perspective: 0.45)
                 .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
 
@@ -347,7 +347,7 @@ struct LibraryView: View {
             }
             .frame(width: width, height: 22)
             .clipped()
-            .rotation3DEffect(.degrees(t * 27), axis: (x: 1, y: 0, z: 0),
+            .rotation3DEffect(.degrees(-t * 27), axis: (x: 1, y: 0, z: 0),
                               anchor: .center, perspective: 0.45)
             .offset(y: t * 38)
             .zIndex(2)
