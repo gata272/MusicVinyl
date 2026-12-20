@@ -287,7 +287,7 @@ struct LibraryView: View {
                                 let t = max(-1, min(1, (frame.midY - viewport / 2) / (viewport / 2)))
                                 return content
                                     .rotation3DEffect(
-                                        .degrees(t * 58),
+                                        .degrees(t * 52),
                                         axis: (x: 1, y: 0, z: 0),
                                         perspective: 0.55
                                     )
@@ -349,9 +349,9 @@ struct LibraryView: View {
                 .overlay(alignment: .top) {
                     Rectangle().fill(.white.opacity(0.35)).frame(height: 1)
                 }
-                .rotation3DEffect(.degrees(-68), axis: (x: 1, y: 0, z: 0),
+                .rotation3DEffect(.degrees(-88), axis: (x: 1, y: 0, z: 0),
                                   anchor: .top, perspective: 0.45)
-                .frame(width: width, height: width * 0.17, alignment: .top)
+                .frame(width: width, height: width * 0.30, alignment: .top)
                 .clipped()
                 .overlay(alignment: .bottom) {
                     // 板の厚み（手前の縁）
