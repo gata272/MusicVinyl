@@ -281,7 +281,7 @@ struct LibraryView: View {
                         ShelfTilt(t: t) {
                             shelfItem(item, width: width, t: t)
                         }
-                        .zIndex(Double(-index)) // 下のアルバムほど後面
+                        .zIndex(-abs(t) * 100) // 中央にあるものほど前面
                         .onTapGesture { onSelect(item) }
                     }
                 }
