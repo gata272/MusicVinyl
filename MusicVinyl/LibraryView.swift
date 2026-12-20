@@ -274,14 +274,14 @@ struct LibraryView: View {
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
         let width = min(geo.size.width * 0.92, 620)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 30) {
+                LazyVStack(spacing: 22) {
                     ForEach(list) { item in
                         shelfItem(item, width: width)
                             .onTapGesture { onSelect(item) }
                             .scrollTransition(.interactive) { content, phase in
                                 content
                                     .rotation3DEffect(
-                                        .degrees(phase.value * -46),
+                                        .degrees(phase.value * -58),
                                         axis: (x: 1, y: 0, z: 0),
                                         perspective: 0.5
                                     )
@@ -322,17 +322,21 @@ struct LibraryView: View {
             }
             .frame(width: width, height: 19)
             .clipped()
+            .zIndex(2)
 
-            // ジャケット面（平置きの板）
+            // ジャケット面（平置きの板）。参考画像は上辺が最も広く
+            // 下へすぼまる台形なので、回転方向は負、上辺を軸にする。
             jacketImage(item)
                 .frame(width: width, height: width)
                 .overlay(
                     LinearGradient(colors: [.white.opacity(0.13), .clear, .black.opacity(0.38)],
                                    startPoint: .top, endPoint: .bottom)
                 )
-                .rotation3DEffect(.degrees(56), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
-                .frame(height: width * 0.40)
-                .shadow(color: .black.opacity(0.65), radius: 18, y: 14)
+                .rotation3DEffect(.degrees(-68), axis: (x: 1, y: 0, z: 0),
+                                  anchor: .top, perspective: 0.45)
+                .frame(width: width, height: width * 0.17, alignment: .top)
+                .clipped()
+                .shadow(color: .black.opacity(0.65), radius: 14, y: 10)
         }
         .contentShape(Rectangle())
     }
