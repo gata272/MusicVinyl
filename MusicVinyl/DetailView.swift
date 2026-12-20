@@ -256,15 +256,19 @@ struct QueueView: View {
 
     var body: some View {
         ZStack {
-            if let artwork = spotify.artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 80)
-                    .opacity(0.5)
-                    .ignoresSafeArea()
-            }
-            Color.black.opacity(0.45).ignoresSafeArea()
+            Color.black
+                .ignoresSafeArea()
+                .overlay {
+                    if let artwork = spotify.artwork {
+                        Image(uiImage: artwork)
+                            .resizable()
+                            .scaledToFill()
+                            .blur(radius: 80)
+                            .opacity(0.5)
+                    }
+                }
+                .overlay { Color.black.opacity(0.45).ignoresSafeArea() }
+                .clipped()
 
             VStack(spacing: 0) {
                 HStack {
