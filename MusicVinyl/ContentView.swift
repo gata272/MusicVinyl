@@ -164,8 +164,10 @@ struct ContentView: View {
                 // 盤は残りの高さに収まる大きさまで自動で縮む。
                 // （固定サイズだと曲情報・歌詞が増えたときに
                 //   上部の設定ボタンが画面外へ押し出されてしまう）
-                let reserved: CGFloat = 48 + 126 + 54 + 112 + 20
-                let side = max(220, min(geo.size.width - 64, geo.size.height - reserved))
+                let compact = geo.size.height < 520
+                let infoHeight: CGFloat = compact ? 92 : 142
+                let reserved: CGFloat = 48 + infoHeight + 54 + 112 + 20
+                let side = max(170, min(geo.size.width - 64, geo.size.height - reserved))
                 VStack(spacing: 0) {
                     topBar
                         .layoutPriority(1)
@@ -185,8 +187,9 @@ struct ContentView: View {
                     )
                     .frame(width: side, height: side)
                     .frame(maxWidth: .infinity)
-                    trackInfo
-                        .frame(height: 126, alignment: .top)
+                    trackInfo(compact: compact)
+                        .frame(height: infoHeight, alignment: .top)
+                        .clipped()
                     Spacer(minLength: 4)
                     progressBar
                     controls
@@ -220,6 +223,8 @@ struct ContentView: View {
                     .scaledToFill()
                     .blur(radius: 70)
                     .opacity(0.55)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     .ignoresSafeArea()
             }
             LinearGradient(
@@ -284,7 +289,7 @@ struct ContentView: View {
 
     // MARK: - 曲情報と歌詞
 
-    private var trackInfo: some View {
+    private func trackInfo(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if let track = spotify.track {
                 Text(track.title)
@@ -295,10 +300,10 @@ struct ContentView: View {
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.65))
                     .lineLimit(1)
-                if showLyrics {
+                if showLyrics && !compact {
                     lyricLine(track: track)
                 }
-                if let next = spotify.nextTrackTitle {
+                if !compact, let next = spotify.nextTrackTitle {
                     Text("次: \(next)")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.45))
@@ -469,37 +474,37 @@ struct ContentView: View {
                 Image(systemName: spotify.isLiked == true ? "heart.fill" : "heart")
                     .font(.system(size: 21))
                     .foregroundStyle(spotify.isLiked == true ? Color(red: 0.92, green: 0.30, blue: 0.38) : .white.opacity(0.85))
-                    .frame(width: 56, height: 56)
+                    .frame(width: 46, height: 56)
             }
-            Spacer()
+            Spacer(minLength: 0)
             Button {
                 Task { await spotify.previous() }
             } label: {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: 26))
+                    .font(.system(size: 24))
                     .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
+                    .frame(width: 50, height: 60)
             }
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(.black)
-                    .frame(width: 68, height: 68)
+                    .frame(width: 64, height: 64)
                     .background(.white, in: Circle())
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 8)
             Button {
                 Task { await spotify.next() }
             } label: {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 26))
+                    .font(.system(size: 24))
                     .foregroundStyle(.white)
-                    .frame(width: 60, height: 60)
+                    .frame(width: 50, height: 60)
             }
-            Spacer()
+            Spacer(minLength: 0)
             // 左のお気に入りと釣り合わせるための余白
-            Color.clear.frame(width: 56, height: 56)
+            Color.clear.frame(width: 46, height: 56)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
