@@ -278,16 +278,22 @@ struct LibraryView: View {
                     ForEach(list) { item in
                         shelfItem(item, width: width)
                             .onTapGesture { onSelect(item) }
-                            .scrollTransition(.interactive) { content, phase in
-                                content
+                            .visualEffect { content, proxy in
+                                // 画面中央からの距離で傾く（円筒状の積み方）。
+                                // scrollTransitionの位相は端で切れる時だけ
+                                // 変化するので使わない。
+                                let frame = proxy.frame(in: .scrollView(axis: .vertical))
+                                let viewport = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? 800
+                                let t = max(-1, min(1, (frame.midY - viewport / 2) / (viewport / 2)))
+                                return content
                                     .rotation3DEffect(
-                                        .degrees(phase.value * 62),
+                                        .degrees(t * 58),
                                         axis: (x: 1, y: 0, z: 0),
                                         perspective: 0.55
                                     )
-                                    .offset(y: -phase.value * 20)
-                                    .scaleEffect(1 - abs(phase.value) * 0.05)
-                                    .opacity(1 - abs(phase.value) * 0.25)
+                                    .offset(y: -t * 16)
+                                    .scaleEffect(1 - abs(t) * 0.04)
+                                    .opacity(1 - abs(t) * 0.22)
                             }
                     }
                 }
