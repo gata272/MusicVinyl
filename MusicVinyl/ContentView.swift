@@ -208,7 +208,8 @@ struct ContentView: View {
                         showJacket: showJacket,
                         jacketFront: $jacketFront,
                         onTapDisc: togglePlayPause,
-                        onScrub: scrubSeek
+                        onScrub: scrubSeek,
+                        onNeedleDrop: dropNeedle
                     )
                     .frame(width: side, height: side)
                     Spacer(minLength: 4)
@@ -573,6 +574,13 @@ struct ContentView: View {
                 await spotify.play()
             }
         }
+    }
+
+    /// 針を盤に載せたら再生する
+    private func dropNeedle() {
+        guard spotify.isConnected, spotify.track?.isPlaying != true else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Task { await spotify.play() }
     }
 
     /// 盤を1回転させると15秒分シークする
