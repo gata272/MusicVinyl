@@ -23,41 +23,56 @@ struct ContentView: View {
     private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .auto }
 
     var body: some View {
-        ZStack {
-            playerScreen
-                .opacity(screen == .player ? 1 : 0)
-                .allowsHitTesting(screen == .player)
+        // 全画面を画面サイズに固定する。隠れた画面（ライブラリ等の
+        // スクロール部分）がレイアウトを押し広げて全体が見切れるのを防ぐ。
+        GeometryReader { geo in
+            ZStack {
+                playerScreen
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .opacity(screen == .player ? 1 : 0)
+                    .allowsHitTesting(screen == .player)
 
-            LibraryView(spotify: spotify, onSelect: { item in
-                selectedItem = item
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .detail }
-            }, onOpenSettings: { showSettings = true })
-            .opacity(screen == .library ? 1 : 0)
-            .allowsHitTesting(screen == .library)
+                LibraryView(spotify: spotify, onSelect: { item in
+                    selectedItem = item
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .detail }
+                }, onOpenSettings: { showSettings = true })
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .opacity(screen == .library ? 1 : 0)
+                .allowsHitTesting(screen == .library)
 
-            if let selectedItem {
-                DetailView(spotify: spotify, item: selectedItem) {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .library }
+                if let selectedItem {
+                    DetailView(spotify: spotify, item: selectedItem) {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .library }
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .opacity(screen == .detail ? 1 : 0)
+                    .allowsHitTesting(screen == .detail)
                 }
-                .opacity(screen == .detail ? 1 : 0)
-                .allowsHitTesting(screen == .detail)
-            }
 
-            QueueView(spotify: spotify) {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = queueReturn }
-            }
-            .opacity(screen == .queue ? 1 : 0)
-            .allowsHitTesting(screen == .queue)
-
-            if screen != .player {
-                VStack {
-                    Spacer()
-                    miniPlayer
-                        .padding(.horizontal, 18)
-                        .padding(.bottom, 14)
+                QueueView(spotify: spotify) {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = queueReturn }
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+                .opacity(screen == .queue ? 1 : 0)
+                .allowsHitTesting(screen == .queue)
+
+                if screen != .player {
+                    VStack {
+                        Spacer()
+                        miniPlayer
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 14)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.88), value: screen)
         .onAppear {
