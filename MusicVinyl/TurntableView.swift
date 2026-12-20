@@ -291,12 +291,12 @@ struct TurntableView: View {
         Canvas { context, size in
             let rand = makeRandom(seedOffset: 2)
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            for _ in 0..<26 {
+            for _ in 0..<20 {
                 let angle = rand() * 2 * .pi
-                let dist = (0.18 + rand() * 0.34) * diameter
+                let dist = (0.22 + rand() * 0.26) * diameter
                 let blobCenter = CGPoint(x: center.x + cos(angle) * dist,
                                          y: center.y + sin(angle) * dist)
-                let baseR = diameter * (0.05 + rand() * 0.13)
+                let baseR = diameter * (0.035 + rand() * 0.075)
                 // 重なった円で有機的な形にする
                 for _ in 0..<7 {
                     let a = rand() * 2 * .pi
