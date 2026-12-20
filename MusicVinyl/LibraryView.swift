@@ -275,10 +275,10 @@ struct LibraryView: View {
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
         let width = min(geo.size.width * 0.92, 620)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 18) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                         let itemHeight: CGFloat = 118
-                        let centerY = 26 + CGFloat(index) * (itemHeight + 12)
+                        let centerY = 26 + CGFloat(index) * (itemHeight + 18)
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
@@ -301,7 +301,7 @@ struct LibraryView: View {
     }
 
     /// 棚の1枚。ジャケット面と背表紙は直角の2面として描く。
-    /// 角度θ = -90 + t*55（tは中央からの距離、-1上〜+1下）。
+    /// 角度θ = -90 + t*27（tは中央からの距離、-1上〜+1下）。
     /// 中央(t=0)ではジャケット面が真横になり背表紙だけ読める。
     /// 上(t<0)では下面、下(t>0)では上面が見える。
     private func shelfItem(_ item: LibraryItem, width: CGFloat, t: Double) -> some View {
@@ -317,8 +317,8 @@ struct LibraryView: View {
                     LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
-                .rotation3DEffect(.degrees(-90 + t * 55), axis: (x: 1, y: 0, z: 0),
-                                  anchor: .center, perspective: 0.5)
+                .rotation3DEffect(.degrees(-90 + t * 27), axis: (x: 1, y: 0, z: 0),
+                                  anchor: .center, perspective: 0.35)
                 .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
 
             // 背表紙（ジャケット面と直角の面）
@@ -346,9 +346,9 @@ struct LibraryView: View {
             }
             .frame(width: width, height: 22)
             .clipped()
-            .rotation3DEffect(.degrees(t * 55), axis: (x: 1, y: 0, z: 0),
-                              anchor: .center, perspective: 0.5)
-            .offset(y: t * 42)
+            .rotation3DEffect(.degrees(t * 27), axis: (x: 1, y: 0, z: 0),
+                              anchor: .center, perspective: 0.35)
+            .offset(y: t * 38)
             .zIndex(2)
         }
         .frame(width: width, height: 118)
