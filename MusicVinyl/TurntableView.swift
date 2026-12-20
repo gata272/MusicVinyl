@@ -56,6 +56,18 @@ struct TurntableView: View {
         GeometryReader { geo in
             let s = min(geo.size.width, geo.size.height)
             ZStack {
+                // 台座（参考画像の明るいプラッター台）
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(
+                        LinearGradient(colors: [Color(white: 0.94), Color(white: 0.80)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .strokeBorder(.white.opacity(0.7), lineWidth: 1)
+                    )
+                    .frame(width: s, height: s * 0.99)
+                    .shadow(color: .black.opacity(0.55), radius: 30, y: 18)
                 if showJacket, !jacketFront {
                     jacket(size: s * 0.82)
                         .rotationEffect(.degrees(-1.5))
@@ -380,14 +392,6 @@ struct TurntableView: View {
                 r -= isBand ? 5 : 2.6
                 i += 1
             }
-            // 外周のストロボドット（回転が見える目印）
-            let dotRadius = diameter * 0.492
-            for n in 0..<72 {
-                let a = Double(n) / 72 * 2 * .pi
-                let p = CGPoint(x: center.x + cos(a) * dotRadius, y: center.y + sin(a) * dotRadius)
-                let rect = CGRect(x: p.x - 1.6, y: p.y - 1.6, width: 3.2, height: 3.2)
-                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.28)))
-            }
         }
         .frame(width: diameter, height: diameter)
         .allowsHitTesting(false)
@@ -397,11 +401,11 @@ struct TurntableView: View {
         if style == .whiteMarble {
             return .black.opacity(isBand ? 0.10 : (index % 2 == 0 ? 0.05 : 0.025))
         }
-        return .white.opacity(isBand ? 0.16 : (index % 2 == 0 ? 0.055 : 0.03))
+        return .white.opacity(isBand ? 0.10 : (index % 2 == 0 ? 0.035 : 0.018))
     }
 
     private func label(diameter: CGFloat) -> some View {
-        let labelDiameter = diameter * (style == .picture ? 0.26 : 0.40)
+        let labelDiameter = diameter * (style == .picture ? 0.26 : 0.46)
         return ZStack {
             switch style {
             case .black, .marble, .whiteMarble:
@@ -412,11 +416,11 @@ struct TurntableView: View {
                     Image(uiImage: artwork)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
+                        .frame(width: labelDiameter * 0.80, height: labelDiameter * 0.80)
                         .clipShape(Circle())
                 } else {
                     Circle().fill(tintColor(brightness: 0.9))
-                        .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
+                        .frame(width: labelDiameter * 0.80, height: labelDiameter * 0.80)
                 }
                 CurvedText(text: trackArtist, radius: labelDiameter * 0.465,
                            fontSize: max(6, labelDiameter * 0.052), flip: false)
@@ -620,17 +624,19 @@ struct TurntableView: View {
             var armPath = Path()
             armPath.move(to: pivot)
             armPath.addLine(to: needle)
-            context.stroke(armPath, with: .color(Color(white: 0.72)),
-                           style: StrokeStyle(lineWidth: 6.5, lineCap: .round))
+            context.stroke(armPath, with: .color(Color(white: 0.35)),
+                           style: StrokeStyle(lineWidth: 10, lineCap: .round))
+            context.stroke(armPath, with: .color(Color(white: 0.78)),
+                           style: StrokeStyle(lineWidth: 8, lineCap: .round))
             var highlightPath = Path()
             highlightPath.move(to: CGPoint(x: pivot.x - 1.2, y: pivot.y - 1.2))
             highlightPath.addLine(to: CGPoint(x: needle.x - 1.2, y: needle.y - 1.2))
             context.stroke(highlightPath, with: .color(.white.opacity(0.55)),
-                           style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
 
             // ヘッドシェル（アームに対して少し角度をつける）
             let shellAngle = armAngle + 0.38
-            let shellLength = s * 0.082
+            let shellLength = s * 0.105
             let shellEnd = CGPoint(x: needle.x + cos(shellAngle) * shellLength * 0.35,
                                    y: needle.y + sin(shellAngle) * shellLength * 0.35)
             let shellStart = CGPoint(x: needle.x - cos(shellAngle) * shellLength * 0.65,
@@ -639,13 +645,27 @@ struct TurntableView: View {
             shellPath.move(to: shellStart)
             shellPath.addLine(to: shellEnd)
             context.stroke(shellPath, with: .color(Color(white: 0.07)),
-                           style: StrokeStyle(lineWidth: 13, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 18, lineCap: .round))
             // 針先
             let tipRect = CGRect(x: needle.x - 2.5, y: needle.y - 2.5, width: 5, height: 5)
             context.fill(Path(ellipseIn: tipRect), with: .color(.white))
 
+            // 支点ベースプレート（明るい円盤）
+            let plateR = s * 0.088
+            let plateRect = CGRect(x: pivot.x - plateR, y: pivot.y - plateR,
+                                   width: plateR * 2, height: plateR * 2)
+            context.fill(Path(ellipseIn: plateRect), with: .color(Color(white: 0.88).opacity(0.9)))
+            context.stroke(Path(ellipseIn: plateRect), with: .color(.black.opacity(0.18)), lineWidth: 1)
+            // 黒いハウジング
+            var housing = context
+            housing.translateBy(x: pivot.x, y: pivot.y)
+            housing.rotate(by: .radians(armAngle))
+            let housingRect = CGRect(x: -s * 0.055, y: -s * 0.038,
+                                     width: s * 0.11, height: s * 0.076)
+            housing.fill(Path(roundedRect: housingRect, cornerRadius: 6),
+                         with: .color(Color(white: 0.08)))
             // 支点ベース
-            let baseR = s * 0.052
+            let baseR = s * 0.040
             let baseRect = CGRect(x: pivot.x - baseR, y: pivot.y - baseR,
                                   width: baseR * 2, height: baseR * 2)
             context.fill(
