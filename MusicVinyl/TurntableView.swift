@@ -37,6 +37,9 @@ struct TurntableView: View {
     var onTapDisc: () -> Void
     /// 盤を回した総角度（度、正=時計回り=早送り方向）
     var onScrub: (Double) -> Void
+    /// 針を盤に載せた時に呼ばれる（再生開始）
+    var onNeedleDrop: () -> Void = {}
+    @State private var dragNeedleRatio: CGPoint?
 
     @State private var scrubOffset: Double = 0
     @State private var dragStartAngle: Double?
@@ -64,6 +67,32 @@ struct TurntableView: View {
                 disc(size: s)
                 tonearm(size: s)
                     .allowsHitTesting(false)
+                Color.clear
+                    .frame(width: s * 0.42, height: s)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 4)
+                            .onChanged { value in
+                                let pivot = CGPoint(x: pivotRatio.x * s, y: pivotRatio.y * s)
+                                let point = CGPoint(x: value.location.x + s * 0.58,
+                                                    y: value.location.y)
+                                let angle = atan2(point.y - pivot.y, point.x - pivot.x)
+                                let clamped = min(max(angle, 0.35), 1.62)
+                                let length = armLengthRatio * s
+                                dragNeedleRatio = CGPoint(
+                                    x: (pivot.x + cos(clamped) * length) / s,
+                                    y: (pivot.y + sin(clamped) * length) / s)
+                            }
+                            .onEnded { _ in
+                                if let drag = dragNeedleRatio {
+                                    let center = centerRatio
+                                    let dist = hypot(drag.x - center.x, drag.y - center.y)
+                                    if dist < radiusRatio { onNeedleDrop() }
+                                }
+                                dragNeedleRatio = nil
+                            }
+                    )
                 if showJacket, jacketFront {
                     jacket(size: s * 0.72)
                         .rotationEffect(.degrees(-2))
@@ -564,10 +593,13 @@ struct TurntableView: View {
             // 浮き具合→レストへの寄り（小さい浮きでは少しだけ外へ）
             let lift = engine.armLift
             let blend = lift <= 0.55 ? lift * 0.18 : 0.099 + (lift - 0.55) / 0.45 * 0.901
-            let needle = CGPoint(
+            var needle = CGPoint(
                 x: groove.x + (rest.x - groove.x) * blend,
                 y: groove.y + (rest.y - groove.y) * blend
             )
+            if let drag = dragNeedleRatio {
+                needle = CGPoint(x: drag.x * s, y: drag.y * s)
+            }
             let armAngle = atan2(needle.y - pivot.y, needle.x - pivot.x)
 
             // アームレストの柱
@@ -581,7 +613,7 @@ struct TurntableView: View {
             shadowPath.move(to: CGPoint(x: pivot.x + shadowOffset.x, y: pivot.y + shadowOffset.y))
             shadowPath.addLine(to: CGPoint(x: needle.x + shadowOffset.x, y: needle.y + shadowOffset.y))
             context.stroke(shadowPath, with: .color(.black.opacity(0.35 - lift * 0.12)),
-                           style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
 
             // カウンターウェイト（支点の反対側）
             let tail = CGPoint(x: pivot.x - cos(armAngle) * s * 0.085,
@@ -609,9 +641,9 @@ struct TurntableView: View {
             armPath.move(to: pivot)
             armPath.addLine(to: needle)
             context.stroke(armPath, with: .color(Color(white: 0.35)),
-                           style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 7, lineCap: .round))
             context.stroke(armPath, with: .color(Color(white: 0.78)),
-                           style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
             var highlightPath = Path()
             highlightPath.move(to: CGPoint(x: pivot.x - 1.2, y: pivot.y - 1.2))
             highlightPath.addLine(to: CGPoint(x: needle.x - 1.2, y: needle.y - 1.2))
@@ -646,7 +678,7 @@ struct TurntableView: View {
             let plateR = s * 0.088
             let plateRect = CGRect(x: pivot.x - plateR, y: pivot.y - plateR,
                                    width: plateR * 2, height: plateR * 2)
-            context.fill(Path(ellipseIn: plateRect), with: .color(Color(white: 0.88).opacity(0.9)))
+            context.fill(Path(ellipseIn: plateRect), with: .color(Color(white: 0.55).opacity(0.35)))
             context.stroke(Path(ellipseIn: plateRect), with: .color(.black.opacity(0.18)), lineWidth: 1)
             // 黒いハウジング
             var housing = context
