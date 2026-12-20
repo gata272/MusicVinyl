@@ -268,9 +268,11 @@ struct LibraryView: View {
     }
 
     private func shelfVertical(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
-        let width = min(geo.size.width * 0.88, 560)
+        // 参考動画のように、ジャケットが平置きで重なって積まれる見た目。
+        // 強い遠近で上辺がすぼまり、手前の縁に背表紙文字が小さく入る。
+        let width = min(geo.size.width * 0.94, 620)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: -width * 0.30) {
+                LazyVStack(spacing: -width * 0.16) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                         shelfItem(item, width: width)
                             .zIndex(Double(index))
@@ -278,8 +280,8 @@ struct LibraryView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, width * 0.30)
-                .padding(.bottom, 130)
+                .padding(.top, width * 0.22)
+                .padding(.bottom, 140)
             }
             .refreshable { await reload() }
     }
@@ -289,76 +291,72 @@ struct LibraryView: View {
             jacketImage(item)
                 .frame(width: width, height: width)
                 .overlay(
-                    LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.30)],
+                    LinearGradient(colors: [.black.opacity(0.42), .clear, .white.opacity(0.10)],
                                    startPoint: .top, endPoint: .bottom)
                 )
-                .rotation3DEffect(.degrees(57), axis: (x: 1, y: 0, z: 0), perspective: 0.42)
-                .frame(height: width * 0.54)
-            // 背表紙（手前の縁）
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(.white.opacity(0.22)).frame(height: 1)
+                }
+                .rotation3DEffect(.degrees(63), axis: (x: 1, y: 0, z: 0), perspective: 0.55)
+                .frame(height: width * 0.46)
+                .shadow(color: .black.opacity(0.55), radius: 16, y: 10)
+            // 背表紙（手前の縁）。文字は中央に小さく
             HStack(spacing: 6) {
+                Spacer(minLength: 0)
                 Text(item.name)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .lineLimit(1)
                 Text(item.subtitle)
-                    .font(.system(size: 11))
-                    .opacity(0.75)
+                    .font(.system(size: 10))
+                    .opacity(0.7)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .frame(width: width, height: 22)
+            .foregroundStyle(.white.opacity(0.92))
+            .padding(.horizontal, 16)
+            .frame(width: width * 0.985, height: 17)
             .background(
-                LinearGradient(colors: [Color(white: 0.16), Color(white: 0.07)],
+                LinearGradient(colors: [Color(white: 0.20), Color(white: 0.08)],
                                startPoint: .top, endPoint: .bottom)
             )
-            .shadow(color: .black.opacity(0.5), radius: 8, y: 5)
+            .shadow(color: .black.opacity(0.6), radius: 10, y: 7)
         }
         .contentShape(Rectangle())
     }
 
-    /// 背表紙が横に並ぶ棚（広い画面用）
+    /// 背表紙が横に並ぶ棚（広い画面用）。参考動画のように
+    /// ジャケットが立って、細い帯として並ぶ。
     private func shelfHorizontal(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
-        let size = min(geo.size.height * 0.56, 340)
+        let size = min(geo.size.height * 0.60, 380)
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: -size * 0.34) {
+            HStack(alignment: .bottom, spacing: -size * 0.66) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                     shelfSpineItem(item, size: size)
                         .zIndex(Double(list.count - index))
                         .onTapGesture { onSelect(item) }
                 }
             }
-            .padding(.horizontal, 36)
-            .frame(height: geo.size.height)
+            .padding(.horizontal, 44)
+            .frame(height: geo.size.height, alignment: .bottom)
+            .padding(.bottom, 92)
         }
-        .padding(.bottom, 76)
     }
 
     private func shelfSpineItem(_ item: LibraryItem, size: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
-            jacketImage(item)
-                .frame(width: size, height: size)
-                .overlay(
-                    LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.28)],
-                                   startPoint: .leading, endPoint: .trailing)
-                )
-            ZStack {
-                Rectangle().fill(.black.opacity(0.42))
-                Text("\(item.name)  \(item.subtitle)")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
-                    .lineLimit(1)
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: size * 0.92)
+        jacketImage(item)
+            .frame(width: size, height: size)
+            .overlay(
+                LinearGradient(colors: [.black.opacity(0.45), .clear, .white.opacity(0.14)],
+                               startPoint: .leading, endPoint: .trailing)
+            )
+            .overlay(alignment: .leading) {
+                Rectangle().fill(.white.opacity(0.25)).frame(width: 1)
             }
-            .frame(width: 18, height: size)
-            .clipped()
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-        .shadow(color: .black.opacity(0.55), radius: 14, x: 6, y: 10)
-        .rotation3DEffect(.degrees(-58), axis: (x: 0, y: 1, z: 0), perspective: 0.38)
-        .contentShape(Rectangle())
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+            .shadow(color: .black.opacity(0.6), radius: 16, x: 8, y: 12)
+            .rotation3DEffect(.degrees(-71), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
     }
 
     private func jacketImage(_ item: LibraryItem) -> some View {
