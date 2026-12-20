@@ -11,6 +11,7 @@ struct LibraryItem: Identifiable, Equatable, Hashable {
     var imageURL: URL?
     var addedAt: Date?
     var totalTracks: Int
+    var releaseYear: String? = nil
 
     var uri: String { "spotify:\(kind.rawValue):\(id)" }
 }
@@ -67,7 +68,8 @@ extension SpotifyClient {
                     subtitle: entry.album.artists?.map(\.name).joined(separator: ", ") ?? "",
                     imageURL: entry.album.images?.first.flatMap { URL(string: $0.url) },
                     addedAt: Self.parseDate(entry.addedAt),
-                    totalTracks: entry.album.totalTracks ?? 0
+                    totalTracks: entry.album.totalTracks ?? 0,
+                    releaseYear: entry.album.releaseDate.map { String($0.prefix(4)) }
                 )
             }
             if page.next == nil || page.items.isEmpty { break }
@@ -109,7 +111,8 @@ extension SpotifyClient {
             id: album.id, kind: .album, name: album.name,
             subtitle: album.artists?.map(\.name).joined(separator: ", ") ?? "",
             imageURL: album.images?.first.flatMap { URL(string: $0.url) },
-            addedAt: nil, totalTracks: album.totalTracks ?? 0
+            addedAt: nil, totalTracks: album.totalTracks ?? 0,
+            releaseYear: album.releaseDate.map { String($0.prefix(4)) }
         )
     }
 
@@ -208,7 +211,8 @@ extension SpotifyClient {
             LibraryItem(id: album.id, kind: .album, name: album.name,
                         subtitle: album.artists?.map(\.name).joined(separator: ", ") ?? "",
                         imageURL: album.images?.first.flatMap { URL(string: $0.url) },
-                        addedAt: nil, totalTracks: album.totalTracks ?? 0)
+                        addedAt: nil, totalTracks: album.totalTracks ?? 0,
+                        releaseYear: album.releaseDate.map { String($0.prefix(4)) })
         }
         items += (result.playlists?.items ?? []).compactMap { pl in
             guard let id = pl.id else { return nil }
@@ -238,6 +242,7 @@ private struct AlbumObject: Decodable {
     let artists: [ArtistObject]?
     let images: [ImageObject]?
     let totalTracks: Int?
+    let releaseDate: String?
 }
 
 private struct SavedAlbumsPage: Decodable {
