@@ -6,7 +6,7 @@ struct ContentView: View {
     @StateObject private var lyrics = LyricsClient()
     @StateObject private var engine = SpinEngine()
 
-    @AppStorage("discStyle") private var discStyleRaw = DiscStyle.black.rawValue
+    @AppStorage("discStyle") private var discStyleRaw = DiscStyle.auto.rawValue
     @AppStorage("spinSpeed") private var spinSpeed = 200.0 // 度/秒（33⅓rpm）
     @AppStorage("showLyrics") private var showLyrics = true
     @AppStorage("showJacket") private var showJacket = true
@@ -20,7 +20,7 @@ struct ContentView: View {
     @State private var queueReturn: Screen = .player
     @State private var selectedItem: LibraryItem?
 
-    private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .black }
+    private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .auto }
 
     var body: some View {
         ZStack {
@@ -176,6 +176,8 @@ struct ContentView: View {
                         discStyle: discStyle,
                         trackTitle: spotify.track?.title ?? "",
                         trackArtist: spotify.track?.artist ?? "",
+                        albumName: spotify.track?.albumName ?? "",
+                        patternSeed: Self.seed(for: spotify.track?.id ?? ""),
                         showJacket: showJacket,
                         jacketFront: $jacketFront,
                         onTapDisc: togglePlayPause,
@@ -195,6 +197,16 @@ struct ContentView: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
+    }
+
+    /// 曲IDから決定的な種を作る（同じ曲では同じ模様）
+    static func seed(for id: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in id.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 0x100000001b3
+        }
+        return hash
     }
 
     // MARK: - 背景
@@ -568,7 +580,7 @@ private struct SettingsView: View {
                     Toggle("歌詞（LRCLIB）", isOn: $showLyrics)
                 }
                 Section {
-                    Text("盤をタップで再生/一時停止、盤を回すとスクラッチでシーク（1回転=15秒）、ジャケットをタップで前に出ます。針は再生位置に合わせて外周から内周へ進みます。")
+                    Text("盤をタップで再生/一時停止、盤を回すとスクラッチでシーク（1回転=15秒）、ジャケットをタップで前に出ます。「おまかせ」では曲ごとに模様（ブラック／グリッター／スプラッター／マーブル／ホワイトマーブル／カラー）が変わります。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
