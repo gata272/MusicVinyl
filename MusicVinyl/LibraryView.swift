@@ -29,7 +29,7 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var searchResults: [LibraryItem] = []
     @State private var searchTask: Task<Void, Never>?
-    @State private var shelfContentMinY: CGFloat = 0
+    @State private var shelfScrollOffset: CGFloat = 0
 
     private var viewMode: ViewMode { ViewMode(rawValue: viewModeRaw) ?? .grid }
     private var sort: Sort { Sort(rawValue: sortRaw) ?? .recent }
@@ -278,8 +278,8 @@ struct LibraryView: View {
                 LazyVStack(spacing: 12) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                         let itemHeight = 19 + width * 0.24
-                        let centerY = shelfContentMinY + 26
-                            + CGFloat(index) * (itemHeight + 12) + itemHeight / 2
+                        let centerY = 26 + CGFloat(index) * (itemHeight + 12)
+                            + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
                         ShelfTilt(t: t) {
@@ -288,22 +288,15 @@ struct LibraryView: View {
                         .onTapGesture { onSelect(item) }
                     }
                 }
-                .background(
-                    GeometryReader { contentGeo in
-                        Color.clear
-                            .onAppear {
-                                shelfContentMinY = contentGeo.frame(in: .named("shelfArea")).minY
-                            }
-                            .onChange(of: contentGeo.frame(in: .named("shelfArea")).minY) { _, newValue in
-                                shelfContentMinY = newValue
-                            }
-                    }
-                )
                 .frame(maxWidth: .infinity)
                 .padding(.top, 26)
                 .padding(.bottom, 150)
             }
-            .coordinateSpace(name: "shelfArea")
+            .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
+                scrollGeo.contentOffset.y + scrollGeo.contentInsets.top
+            } action: { _, newValue in
+                shelfScrollOffset = newValue
+            }
             .refreshable { await reload() }
     }
 
@@ -352,7 +345,7 @@ struct LibraryView: View {
                 .overlay(alignment: .top) {
                     Rectangle().fill(.white.opacity(0.35)).frame(height: 1)
                 }
-                .rotation3DEffect(.degrees(-78), axis: (x: 1, y: 0, z: 0),
+                .rotation3DEffect(.degrees(-84), axis: (x: 1, y: 0, z: 0),
                                   anchor: .top, perspective: 0.45)
                 .frame(width: width, height: width * 0.24, alignment: .top)
                 .clipped()
@@ -431,7 +424,7 @@ struct ShelfTilt<Content: View>: View {
 
     var body: some View {
         content
-            .rotation3DEffect(.degrees(t * 50), axis: (x: 1, y: 0, z: 0),
+            .rotation3DEffect(.degrees(t * 55), axis: (x: 1, y: 0, z: 0),
                               perspective: 0.55)
             .offset(y: -t * 14)
             .scaleEffect(1 - abs(t) * 0.04)
