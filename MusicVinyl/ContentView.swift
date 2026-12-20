@@ -15,44 +15,51 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var seekDragFraction: Double?
 
+    enum Screen { case player, library, detail, queue }
+    @State private var screen: Screen = .player
+    @State private var queueReturn: Screen = .player
+    @State private var selectedItem: LibraryItem?
+
     private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .black }
 
     var body: some View {
         ZStack {
-            background
-            GeometryReader { geo in
-                // 盤は残りの高さに収まる大きさまで自動で縮む。
-                // （固定サイズだと曲情報・歌詞が増えたときに
-                //   上部の設定ボタンが画面外へ押し出されてしまう）
-                let reserved: CGFloat = 48 + 126 + 54 + 112 + 20
-                let side = max(220, min(geo.size.width - 64, geo.size.height - reserved))
-                VStack(spacing: 0) {
-                    topBar
-                        .layoutPriority(1)
-                    TurntableView(
-                        engine: engine,
-                        artwork: spotify.artwork,
-                        artworkAverage: spotify.artworkAverage,
-                        discStyle: discStyle,
-                        showJacket: showJacket,
-                        jacketFront: $jacketFront,
-                        onTapDisc: togglePlayPause,
-                        onScrub: scrubSeek
-                    )
-                    .frame(width: side, height: side)
-                    .frame(maxWidth: .infinity)
-                    trackInfo
-                        .frame(height: 126, alignment: .top)
-                    Spacer(minLength: 4)
-                    progressBar
-                    controls
-                        .padding(.bottom, 14)
-                        .layoutPriority(1)
+            playerScreen
+                .opacity(screen == .player ? 1 : 0)
+                .allowsHitTesting(screen == .player)
+
+            LibraryView(spotify: spotify, onSelect: { item in
+                selectedItem = item
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .detail }
+            }, onOpenSettings: { showSettings = true })
+            .opacity(screen == .library ? 1 : 0)
+            .allowsHitTesting(screen == .library)
+
+            if let selectedItem {
+                DetailView(spotify: spotify, item: selectedItem) {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .library }
                 }
-                .padding(.horizontal, 22)
-                .frame(width: geo.size.width, height: geo.size.height)
+                .opacity(screen == .detail ? 1 : 0)
+                .allowsHitTesting(screen == .detail)
+            }
+
+            QueueView(spotify: spotify) {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = queueReturn }
+            }
+            .opacity(screen == .queue ? 1 : 0)
+            .allowsHitTesting(screen == .queue)
+
+            if screen != .player {
+                VStack {
+                    Spacer()
+                    miniPlayer
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 14)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.spring(response: 0.45, dampingFraction: 0.88), value: screen)
         .onAppear {
             engine.targetDegreesPerSecond = spinSpeed
             engine.start()
@@ -86,6 +93,110 @@ struct ContentView: View {
         }
     }
 
+    // MARK: - ミニプレイヤー（ライブラリ/詳細/キューで下部に常駐）
+
+    private var miniPlayer: some View {
+        HStack(spacing: 12) {
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .player }
+            } label: {
+                HStack(spacing: 12) {
+                    Group {
+                        if let artwork = spotify.artwork {
+                            Image(uiImage: artwork).resizable().scaledToFill()
+                        } else {
+                            ZStack {
+                                Color(white: 0.2)
+                                Image(systemName: "opticaldisc").foregroundStyle(.white.opacity(0.5))
+                            }
+                        }
+                    }
+                    .frame(width: 42, height: 42)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(spotify.track?.title ?? "再生中の曲がありません")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(spotify.track?.artist ?? spotify.status)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: togglePlayPause) {
+                Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+            }
+            Button {
+                queueReturn = screen
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .queue }
+            } label: {
+                Image(systemName: "list.bullet")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 40, height: 44)
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, 7)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 8)
+    }
+
+    // MARK: - 再生画面
+
+    private var playerScreen: some View {
+        ZStack {
+            background
+            GeometryReader { geo in
+                // 盤は残りの高さに収まる大きさまで自動で縮む。
+                // （固定サイズだと曲情報・歌詞が増えたときに
+                //   上部の設定ボタンが画面外へ押し出されてしまう）
+                let reserved: CGFloat = 48 + 126 + 54 + 112 + 20
+                let side = max(220, min(geo.size.width - 64, geo.size.height - reserved))
+                VStack(spacing: 0) {
+                    topBar
+                        .layoutPriority(1)
+                    TurntableView(
+                        engine: engine,
+                        artwork: spotify.artwork,
+                        artworkAverage: spotify.artworkAverage,
+                        discStyle: discStyle,
+                        trackTitle: spotify.track?.title ?? "",
+                        trackArtist: spotify.track?.artist ?? "",
+                        showJacket: showJacket,
+                        jacketFront: $jacketFront,
+                        onTapDisc: togglePlayPause,
+                        onScrub: scrubSeek
+                    )
+                    .frame(width: side, height: side)
+                    .frame(maxWidth: .infinity)
+                    trackInfo
+                        .frame(height: 126, alignment: .top)
+                    Spacer(minLength: 4)
+                    progressBar
+                    controls
+                        .padding(.bottom, 14)
+                        .layoutPriority(1)
+                }
+                .padding(.horizontal, 22)
+                .frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
+    }
+
     // MARK: - 背景
 
     private var background: some View {
@@ -111,7 +222,17 @@ struct ContentView: View {
     // MARK: - 上部バー
 
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 10) {
+            Button {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .library }
+            } label: {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text("MusicVinyl")
                     .font(.headline)
@@ -133,6 +254,7 @@ struct ContentView: View {
                         .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
                 }
             }
+            trackMenu
             Button {
                 showSettings = true
             } label: {
@@ -275,6 +397,56 @@ struct ContentView: View {
         return "\(sec / 60):\(String(format: "%02d", sec % 60))"
     }
 
+    // MARK: - …メニュー
+
+    private var trackMenu: some View {
+        Menu {
+            Button {
+                Task { await spotify.toggleLike() }
+            } label: {
+                Label(spotify.isLiked == true ? "いいね解除" : "いいね",
+                      systemImage: spotify.isLiked == true ? "heart.slash" : "heart")
+            }
+            if let albumID = spotify.track?.albumID {
+                Button {
+                    Task {
+                        if let item = await spotify.fetchAlbumItem(id: albumID) {
+                            selectedItem = item
+                            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .detail }
+                        }
+                    }
+                } label: {
+                    Label("アルバムに移動", systemImage: "opticaldisc")
+                }
+            }
+            Button {
+                queueReturn = .player
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .queue }
+            } label: {
+                Label("キュー", systemImage: "list.bullet")
+            }
+            if let track = spotify.track, let url = URL(string: "https://open.spotify.com/track/\(track.id)") {
+                ShareLink(item: url) {
+                    Label("共有", systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    if let appURL = URL(string: "spotify:track:\(track.id)") {
+                        UIApplication.shared.open(appURL)
+                    }
+                } label: {
+                    Label("Spotifyで開く", systemImage: "arrow.up.forward.app")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 40, height: 40)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+        }
+    }
+
     // MARK: - 操作
 
     private var controls: some View {
@@ -375,7 +547,7 @@ private struct SettingsView: View {
                     Text(spotify.status)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("MusicRainと同じClient IDがそのまま使えます。Redirect URIもMusicRain用の glassrain://callback を流用するので、Spotify側の登録変更は不要です。")
+                    Text("MusicRainと同じClient IDがそのまま使えます。Redirect URIもMusicRain用の glassrain://callback を流用するので、Spotify側の登録変更は不要です。ライブラリ表示にはプレイリスト読み取り権限が追加されているため、v1から更新した場合は一度接続し直してください。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
