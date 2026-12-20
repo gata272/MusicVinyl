@@ -16,6 +16,8 @@ struct TurntableView: View {
     var artwork: UIImage?
     var artworkAverage: (r: CGFloat, g: CGFloat, b: CGFloat)?
     var discStyle: DiscStyle
+    var trackTitle: String = ""
+    var trackArtist: String = ""
     var showJacket: Bool
     @Binding var jacketFront: Bool
     var onTapDisc: () -> Void
@@ -39,9 +41,9 @@ struct TurntableView: View {
             let s = min(geo.size.width, geo.size.height)
             ZStack {
                 if showJacket, !jacketFront {
-                    jacket(size: s * 0.64)
-                        .rotationEffect(.degrees(-5))
-                        .offset(x: -s * 0.17, y: -s * 0.15)
+                    jacket(size: s * 0.82)
+                        .rotationEffect(.degrees(-1.5))
+                        .offset(x: -s * 0.24, y: -s * 0.06)
                 }
                 disc(size: s)
                 tonearm(size: s)
@@ -80,6 +82,11 @@ struct TurntableView: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
+            LinearGradient(colors: [.white.opacity(0.22), .clear, .clear],
+                           startPoint: .topLeading, endPoint: .center)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        )
+        .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(.white.opacity(0.14), lineWidth: 1)
         )
@@ -109,6 +116,9 @@ struct TurntableView: View {
             // 回る部分
             ZStack {
                 discBase(diameter: diameter)
+                if discStyle == .clear || discStyle == .color {
+                    splatter(diameter: diameter)
+                }
                 grooves(diameter: diameter)
                 label(diameter: diameter)
             }
@@ -251,39 +261,69 @@ struct TurntableView: View {
     }
 
     private func label(diameter: CGFloat) -> some View {
-        let labelDiameter = diameter * (discStyle == .picture ? 0.24 : 0.34)
+        let labelDiameter = diameter * (discStyle == .picture ? 0.26 : 0.38)
         return ZStack {
-            if discStyle != .picture {
-                if let artwork {
-                    Image(uiImage: artwork)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: labelDiameter, height: labelDiameter)
-                        .clipShape(Circle())
-                } else {
-                    Circle()
-                        .fill(tintColor(brightness: 0.9))
-                        .frame(width: labelDiameter, height: labelDiameter)
-                }
-                Circle()
-                    .strokeBorder(.white.opacity(0.35), lineWidth: 1)
-                    .frame(width: labelDiameter, height: labelDiameter)
-                Circle()
-                    .strokeBorder(.black.opacity(0.25), lineWidth: 6)
-                    .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
-            } else {
-                Circle()
-                    .fill(.black.opacity(0.35))
-                    .frame(width: labelDiameter, height: labelDiameter)
-                Circle()
-                    .strokeBorder(.white.opacity(0.4), lineWidth: 1)
-                    .frame(width: labelDiameter, height: labelDiameter)
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [tintColor(brightness: 1.0), tintColor(brightness: 0.78)],
+                        center: .center, startRadius: 2, endRadius: labelDiameter * 0.5
+                    )
+                )
+                .frame(width: labelDiameter, height: labelDiameter)
+            Circle()
+                .strokeBorder(.black.opacity(0.45), lineWidth: 1.2)
+                .frame(width: labelDiameter, height: labelDiameter)
+            Circle()
+                .strokeBorder(.black.opacity(0.28), lineWidth: 1)
+                .frame(width: labelDiameter * 0.88, height: labelDiameter * 0.88)
+            // ラベルに刷られた曲名とアーティスト名（盤と一緒に回る）
+            VStack(spacing: labelDiameter * 0.30) {
+                Text(trackTitle)
+                    .font(.system(size: max(9, labelDiameter * 0.105), weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                Text(trackArtist)
+                    .font(.system(size: max(7, labelDiameter * 0.072), weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
+            .foregroundStyle(.black.opacity(0.78))
+            .frame(width: labelDiameter * 0.82)
             // センターホール
             Circle()
                 .fill(Color(white: 0.08))
                 .frame(width: diameter * 0.052, height: diameter * 0.052)
         }
+        .allowsHitTesting(false)
+    }
+
+    /// カラー/クリア盤の放射スプラッター模様（決定的な疑似乱数）
+    private func splatter(diameter: CGFloat) -> some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            var seed: UInt64 = 0x9E3779B97F4A7C15
+            func rand() -> Double {
+                seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+                return Double(seed % 10000) / 10000
+            }
+            for _ in 0..<420 {
+                let angle = rand() * 2 * .pi
+                let r0 = diameter * (0.20 + rand() * 0.10)
+                let r1 = diameter * (0.34 + rand() * 0.15)
+                var path = Path()
+                path.move(to: CGPoint(x: center.x + cos(angle) * r0, y: center.y + sin(angle) * r0))
+                path.addLine(to: CGPoint(x: center.x + cos(angle) * r1, y: center.y + sin(angle) * r1))
+                let bright = rand()
+                context.stroke(
+                    path,
+                    with: .color(.white.opacity(0.05 + bright * 0.16)),
+                    style: StrokeStyle(lineWidth: 0.7 + rand() * 1.6, lineCap: .round)
+                )
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .clipShape(Circle())
         .allowsHitTesting(false)
     }
 
@@ -381,7 +421,7 @@ struct TurntableView: View {
             context.fill(
                 Path(ellipseIn: weightRect),
                 with: .radialGradient(
-                    Gradient(colors: [Color(white: 0.42), Color(white: 0.16)]),
+                    Gradient(colors: [Color(white: 0.20), Color(white: 0.05)]),
                     center: CGPoint(x: tail.x - weightR * 0.3, y: tail.y - weightR * 0.3),
                     startRadius: 1, endRadius: weightR * 1.4
                 )
@@ -410,7 +450,7 @@ struct TurntableView: View {
             var shellPath = Path()
             shellPath.move(to: shellStart)
             shellPath.addLine(to: shellEnd)
-            context.stroke(shellPath, with: .color(Color(red: 0.85, green: 0.32, blue: 0.18)),
+            context.stroke(shellPath, with: .color(Color(white: 0.07)),
                            style: StrokeStyle(lineWidth: 13, lineCap: .round))
             // 針先
             let tipRect = CGRect(x: needle.x - 2.5, y: needle.y - 2.5, width: 5, height: 5)
@@ -423,7 +463,7 @@ struct TurntableView: View {
             context.fill(
                 Path(ellipseIn: baseRect),
                 with: .radialGradient(
-                    Gradient(colors: [Color(white: 0.38), Color(white: 0.13)]),
+                    Gradient(colors: [Color(white: 0.22), Color(white: 0.07)]),
                     center: CGPoint(x: pivot.x - baseR * 0.35, y: pivot.y - baseR * 0.35),
                     startRadius: 1, endRadius: baseR * 1.5
                 )
