@@ -273,7 +273,7 @@ struct LibraryView: View {
     private func shelfVertical(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
         // 参考画像: 黒背景にジャケットの板が積まれ、背表紙は上辺にあって
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
-        let width = min(geo.size.width * 0.80, 540)
+        let width = min(geo.size.width * 0.76, 520)
         return ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 18) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
@@ -309,7 +309,7 @@ struct LibraryView: View {
             // ジャケット面
             jacketImage(item)
                 .frame(width: width, height: width)
-                .rotationEffect(.degrees(90))
+                .rotationEffect(.degrees(t < 0 ? 90 : -90))
                 .overlay(
                     LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
                                    startPoint: .top, endPoint: .bottom)
@@ -319,7 +319,7 @@ struct LibraryView: View {
                                    startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
                 .rotation3DEffect(.degrees(-90 + t * 27), axis: (x: 1, y: 0, z: 0),
-                                  anchor: .center, perspective: 0.18)
+                                  anchor: .center, perspective: 0.45)
                 .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
 
             // 背表紙（ジャケット面と直角の面）
@@ -348,7 +348,7 @@ struct LibraryView: View {
             .frame(width: width, height: 22)
             .clipped()
             .rotation3DEffect(.degrees(t * 27), axis: (x: 1, y: 0, z: 0),
-                              anchor: .center, perspective: 0.18)
+                              anchor: .center, perspective: 0.45)
             .offset(y: t * 38)
             .zIndex(2)
         }
