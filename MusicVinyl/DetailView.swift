@@ -1,0 +1,351 @@
+import SwiftUI
+import UIKit
+
+/// アルバム/プレイリスト詳細。背景はジャケットの色に染まり、
+/// ジャケットと曲リスト（番号・お気に入り・再生時間）が並ぶ。
+struct DetailView: View {
+    @ObservedObject var spotify: SpotifyClient
+    var item: LibraryItem
+    var onBack: () -> Void
+
+    @State private var tracks: [TrackRow] = []
+    @State private var liked: [String: Bool] = [:]
+    @State private var loading = true
+    @State private var background: Color = Color(white: 0.14)
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [background, background.opacity(0.55), .black.opacity(0.85)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .ignoresSafeArea()
+
+            GeometryReader { geo in
+                if geo.size.width > 700 {
+                    // 横向き: 左ジャケット / 右曲リスト
+                    HStack(alignment: .top, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            backButton
+                            jacket(size: min(geo.size.width * 0.36, geo.size.height * 0.62))
+                            titleBlock
+                            playButtons
+                        }
+                        .frame(width: geo.size.width * 0.38, alignment: .leading)
+                        trackList
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.top, 10)
+                } else {
+                    VStack(spacing: 0) {
+                        HStack {
+                            backButton
+                            Spacer()
+                        }
+                        jacket(size: min(geo.size.width * 0.62, 300))
+                            .padding(.top, 4)
+                        titleBlock
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 16)
+                        playButtons
+                            .padding(.top, 12)
+                        trackList
+                            .padding(.top, 8)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 6)
+                }
+            }
+        }
+        .task(id: item.id) {
+            loading = true
+            tracks = await spotify.fetchTracks(of: item)
+            liked = await spotify.fetchLikedFlags(trackIDs: tracks.map(\.id))
+            loading = false
+            await loadBackgroundColor()
+        }
+    }
+
+    private var backButton: some View {
+        Button(action: onBack) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+        }
+    }
+
+    private func jacket(size: CGFloat) -> some View {
+        AsyncImage(url: item.imageURL) { phase in
+            switch phase {
+            case .success(let image):
+                image.resizable().scaledToFill()
+            default:
+                ZStack {
+                    Color(white: 0.2)
+                    Image(systemName: "opticaldisc")
+                        .font(.system(size: 44))
+                        .foregroundStyle(.white.opacity(0.4))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            // 光沢
+            LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
+                           startPoint: .topLeading, endPoint: .center)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        )
+        .shadow(color: .black.opacity(0.55), radius: 26, x: 0, y: 16)
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(item.name)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            Text(item.subtitle + (item.totalTracks > 0 ? " ・ \(item.totalTracks)曲" : ""))
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+        }
+    }
+
+    private var playButtons: some View {
+        HStack(spacing: 12) {
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task { await spotify.playContext(item, offset: 0) }
+            } label: {
+                Label("再生", systemImage: "play.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 10)
+                    .background(.white, in: Capsule())
+            }
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task {
+                    await spotify.setShuffle(true)
+                    await spotify.playContext(item, offset: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count))
+                }
+            } label: {
+                Label("シャッフル", systemImage: "shuffle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+            }
+            Spacer()
+        }
+    }
+
+    private var trackList: some View {
+        ScrollView {
+            if loading {
+                ProgressView().tint(.white).padding(.top, 30)
+            } else if tracks.isEmpty {
+                Text("曲リストを取得できませんでした")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.65))
+                    .padding(.top, 30)
+            } else {
+                LazyVStack(spacing: 0) {
+                    ForEach(tracks) { row in
+                        trackRow(row)
+                    }
+                }
+                .padding(.bottom, 96)
+            }
+        }
+    }
+
+    private func trackRow(_ row: TrackRow) -> some View {
+        let isCurrent = spotify.track?.id == row.id
+        return Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            Task { await spotify.playContext(item, offset: row.index) }
+        } label: {
+            HStack(spacing: 12) {
+                if isCurrent {
+                    Image(systemName: spotify.track?.isPlaying == true ? "waveform" : "pause.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26)
+                } else {
+                    Text("\(row.index + 1)")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.55))
+                        .frame(width: 26)
+                }
+                if liked[row.id] == true {
+                    Image(systemName: "heart.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.name)
+                        .font(.subheadline.weight(isCurrent ? .bold : .regular))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if item.kind == .playlist {
+                        Text(row.artist)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                Text(durationText(row.durationMs))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            .padding(.vertical, 9)
+            .padding(.horizontal, 8)
+            .background(isCurrent ? Color.white.opacity(0.14) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func durationText(_ ms: Int) -> String {
+        let sec = ms / 1000
+        return "\(sec / 60):\(String(format: "%02d", sec % 60))"
+    }
+
+    private func loadBackgroundColor() async {
+        guard let url = item.imageURL,
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let image = UIImage(data: data),
+              let c = image.averageColor() else { return }
+        withAnimation(.easeInOut(duration: 0.6)) {
+            background = Color(red: Double(c.r * 0.72), green: Double(c.g * 0.72), blue: Double(c.b * 0.72))
+        }
+    }
+}
+
+/// キュー画面。ジャケットと次に流れる曲、シャッフル/リピート。
+struct QueueView: View {
+    @ObservedObject var spotify: SpotifyClient
+    var onBack: () -> Void
+
+    @State private var rows: [QueueRow] = []
+    @State private var loading = true
+
+    var body: some View {
+        ZStack {
+            if let artwork = spotify.artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 80)
+                    .opacity(0.5)
+                    .ignoresSafeArea()
+            }
+            Color.black.opacity(0.45).ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                HStack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    }
+                    Spacer()
+                    Text("キュー")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await spotify.setShuffle(!spotify.shuffleOn) }
+                        } label: {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(spotify.shuffleOn ? .black : .white)
+                                .frame(width: 40, height: 40)
+                                .background(spotify.shuffleOn ? Color.white : Color.white.opacity(0.14), in: Circle())
+                        }
+                        Button {
+                            Task { await spotify.cycleRepeat() }
+                        } label: {
+                            Image(systemName: spotify.repeatMode == "track" ? "repeat.1" : "repeat")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(spotify.repeatMode == "off" ? .white : .black)
+                                .frame(width: 40, height: 40)
+                                .background(spotify.repeatMode == "off" ? Color.white.opacity(0.14) : Color.white, in: Circle())
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+
+                GeometryReader { geo in
+                    HStack(alignment: .top, spacing: 22) {
+                        if geo.size.width > 640, let artwork = spotify.artwork {
+                            Image(uiImage: artwork)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geo.size.width * 0.30, height: geo.size.width * 0.30)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .rotationEffect(.degrees(-2))
+                                .shadow(color: .black.opacity(0.55), radius: 24, y: 14)
+                                .padding(.top, 26)
+                        }
+                        ScrollView {
+                            if loading {
+                                ProgressView().tint(.white).padding(.top, 40)
+                            } else if rows.isEmpty {
+                                Text("キューが空です")
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .padding(.top, 40)
+                            } else {
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            HStack(spacing: 8) {
+                                                if index == 0 {
+                                                    Image(systemName: "waveform")
+                                                        .font(.system(size: 12, weight: .semibold))
+                                                        .foregroundStyle(.white)
+                                                }
+                                                Text(row.name)
+                                                    .font(.body.weight(index == 0 ? .bold : .medium))
+                                                    .foregroundStyle(.white.opacity(index == 0 ? 1 : 0.88))
+                                                    .lineLimit(1)
+                                            }
+                                            Text(row.artist)
+                                                .font(.footnote)
+                                                .foregroundStyle(.white.opacity(0.55))
+                                                .lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.vertical, 11)
+                                        Divider().overlay(.white.opacity(0.10))
+                                    }
+                                }
+                                .padding(.bottom, 96)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                }
+            }
+        }
+        .task {
+            rows = await spotify.fetchQueue()
+            loading = false
+        }
+    }
+}
