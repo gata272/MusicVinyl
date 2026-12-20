@@ -8,6 +8,8 @@ struct TrackInfo: Equatable {
     var title: String
     var artist: String
     var albumName: String
+    var albumID: String?
+    var artistID: String?
     var artworkURL: URL?
     var durationMs: Int
     var progressMs: Int
@@ -40,6 +42,8 @@ final class SpotifyClient: ObservableObject {
     @Published private(set) var nextTrackTitle: String?
     @Published private(set) var status = "Spotify未接続"
     @Published private(set) var isLiked: Bool?
+    @Published private(set) var shuffleOn = false
+    @Published private(set) var repeatMode = "off" // off / context / track
     private var likedTrackID: String?
 
     private let redirectURI = "glassrain://callback"
@@ -73,7 +77,7 @@ final class SpotifyClient: ObservableObject {
             ("client_id", trimmedID),
             ("response_type", "code"),
             ("redirect_uri", redirectURI),
-            ("scope", "user-read-currently-playing user-read-playback-state user-modify-playback-state user-library-read user-library-modify"),
+            ("scope", "user-read-currently-playing user-read-playback-state user-modify-playback-state user-library-read user-library-modify playlist-read-private playlist-read-collaborative"),
             ("code_challenge_method", "S256"),
             ("code_challenge", challenge),
             ("state", state)
@@ -140,7 +144,7 @@ final class SpotifyClient: ObservableObject {
         }
     }
 
-    private func validAccessToken() async -> String? {
+    func validAccessToken() async -> String? {
         if let accessToken, let tokenExpiry, tokenExpiry > Date().addingTimeInterval(30) {
             return accessToken
         }
@@ -217,7 +221,7 @@ final class SpotifyClient: ObservableObject {
     }
 
     private func fetchCurrentlyPlaying(token: String, allowRetry: Bool) async {
-        var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/currently-playing")!)
+        var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player")!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -236,6 +240,8 @@ final class SpotifyClient: ObservableObject {
                 let decoder = JSONDecoder()
                 decoder.keyDecodingStrategy = .convertFromSnakeCase
                 let playing = try decoder.decode(CurrentlyPlaying.self, from: data)
+                shuffleOn = playing.shuffleState ?? false
+                repeatMode = playing.repeatState ?? "off"
                 guard let item = playing.item else {
                     track = nil
                     status = "再生中の曲がありません"
@@ -246,6 +252,8 @@ final class SpotifyClient: ObservableObject {
                     title: item.name,
                     artist: item.artists?.map(\.name).joined(separator: ", ") ?? "",
                     albumName: item.album?.name ?? "",
+                    albumID: item.album?.id,
+                    artistID: item.artists?.first?.id,
                     artworkURL: item.album?.images?.first.flatMap { URL(string: $0.url) },
                     durationMs: item.durationMs,
                     progressMs: playing.progressMs ?? 0,
@@ -276,16 +284,31 @@ final class SpotifyClient: ObservableObject {
     func next() async { await playerCommand(method: "POST", path: "/me/player/next") }
     func previous() async { await playerCommand(method: "POST", path: "/me/player/previous") }
 
+    func setShuffle(_ on: Bool) async {
+        shuffleOn = on
+        await playerCommand(method: "PUT", path: "/me/player/shuffle?state=\(on)")
+    }
+
+    func cycleRepeat() async {
+        let next = repeatMode == "off" ? "context" : (repeatMode == "context" ? "track" : "off")
+        repeatMode = next
+        await playerCommand(method: "PUT", path: "/me/player/repeat?state=\(next)")
+    }
+
     func seek(positionMs: Int) async {
         await playerCommand(method: "PUT", path: "/me/player/seek?position_ms=\(max(0, positionMs))")
     }
 
-    private func playerCommand(method: String, path: String) async {
+    func playerCommand(method: String, path: String, body: Data? = nil) async {
         guard isConnected, let token = await validAccessToken(),
               let url = URL(string: "https://api.spotify.com/v1" + path) else { return }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else { return }
@@ -437,6 +460,8 @@ private struct QueueResponse: Decodable {
 private struct CurrentlyPlaying: Decodable {
     let isPlaying: Bool
     let progressMs: Int?
+    let shuffleState: Bool?
+    let repeatState: String?
     let item: Item?
 
     struct Item: Decodable {
@@ -448,10 +473,12 @@ private struct CurrentlyPlaying: Decodable {
     }
 
     struct Artist: Decodable {
+        let id: String?
         let name: String
     }
 
     struct Album: Decodable {
+        let id: String?
         let name: String?
         let images: [Image]?
     }
