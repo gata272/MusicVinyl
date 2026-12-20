@@ -262,23 +262,19 @@ struct LibraryView: View {
         GeometryReader { geo in
             // 広い画面（iPad・横向き）は背表紙の横並び、
             // スマホ縦画面はジャケットの縦積み
-            if geo.size.width >= 700 || geo.size.width > geo.size.height * 1.15 {
-                shelfHorizontal(list, geo: geo)
-            } else {
-                shelfVertical(list, geo: geo)
-            }
+            shelfVertical(list, geo: geo)
         }
     }
 
     private func shelfVertical(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
         // 参考画像: 黒背景にジャケットの板が積まれ、背表紙は上辺にあって
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
-        let width = min(geo.size.width * 0.76, 520)
+        let width = min(geo.size.width * 0.76, geo.size.height * 0.95, 640)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 8) {
+                LazyVStack(spacing: 2) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                        let itemHeight: CGFloat = 96
-                        let centerY = 26 + CGFloat(index) * (itemHeight + 18)
+                        let itemHeight: CGFloat = 84
+                        let centerY = 26 + CGFloat(index) * (itemHeight + 2)
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
@@ -336,12 +332,13 @@ struct LibraryView: View {
 
             // 背表紙（ジャケット面と直角の面）
             ZStack {
+                Color.black
                 jacketImage(item)
                     .frame(width: spineWidth, height: 16)
                     .clipped()
-                    .blur(radius: 7)
+                    .blur(radius: 3)
                     .saturation(1.25)
-                    .overlay(Color.black.opacity(0.30))
+                    .overlay(Color.black.opacity(0.45))
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(item.name)
@@ -364,7 +361,7 @@ struct LibraryView: View {
             .offset(y: spineOffset)
             .zIndex(2)
         }
-        .frame(width: width, height: 96)
+        .frame(width: width, height: 84)
         .contentShape(Rectangle())
     }
 
