@@ -310,7 +310,10 @@ struct LibraryView: View {
         let faceSize = width * 0.90
         let tilt = abs(t) * 27 * Double.pi / 180
         let spineWidth = faceSize * (1 + 0.62 * sin(27 * Double.pi / 180)) // 常に同じ長さ
-        let spineOffset = (t < 0 ? -1 : 1) * (faceSize / 2 * sin(tilt) + 11)
+        let signedTilt = t * 27 * Double.pi / 180
+        // 背表紙の辺（下半分は上辺、上半分は下辺）が表紙の辺と一致し、
+        // 中央(t=0)でも跳ばない連続した位置
+        let spineOffset = faceSize / 2 * sin(signedTilt) + 11 * t
         return ZStack {
             // ジャケット面
             jacketImage(item)
