@@ -314,7 +314,7 @@ struct LibraryView: View {
         // 背表紙は常に滑らかに動く。表紙の辺は下半分で背表紙の上端、
         // 上半分で下端に付き、中央で表紙が見えなくなる瞬間に反対側へ移る
         let spineOffset = faceSize / 2 * sin(signedTilt)
-        let faceOffset: CGFloat = t < 0 ? 11 : -11
+        let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (11 + 20 * sin(tilt))
         return ZStack {
             // ジャケット面
             jacketImage(item)
