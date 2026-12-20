@@ -12,7 +12,7 @@ import SwiftUI
 final class SpinEngine: ObservableObject {
     /// 盤の回転角（度、0..<360）
     @Published private(set) var angle: Double = 0
-    /// 針の浮き具合 0=盤上 / 0.35=一時停止で浮上 / 1=アームレスト
+    /// 針の浮き具合 0=盤上 / 0.55=曲変更で浮上 / 1=アームレスト（一時停止・曲なし）
     @Published private(set) var armLift: Double = 1
     /// 再生位置の割合 0...1（針が外周から内周へ進む）
     @Published private(set) var progressFraction: Double = 0
@@ -103,7 +103,8 @@ final class SpinEngine: ObservableObject {
         } else if isPlaying {
             liftTarget = 0
         } else {
-            liftTarget = 0.35
+            // 一時停止: 針が盤から外れてアームレストへ戻る
+            liftTarget = 1
         }
         armLift += (liftTarget - armLift) * (1 - exp(-dt / 0.45))
         if abs(armLift - liftTarget) < 0.001 { armLift = liftTarget }
