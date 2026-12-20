@@ -29,6 +29,7 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var searchResults: [LibraryItem] = []
     @State private var searchTask: Task<Void, Never>?
+    @State private var shelfContentMinY: CGFloat = 0
 
     private var viewMode: ViewMode { ViewMode(rawValue: viewModeRaw) ?? .grid }
     private var sort: Sort { Sort(rawValue: sortRaw) ?? .recent }
@@ -274,14 +275,30 @@ struct LibraryView: View {
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
         let width = min(geo.size.width * 0.92, 620)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 16) {
-                    ForEach(list) { item in
-                        ShelfTilt(viewportHeight: geo.size.height) {
+                LazyVStack(spacing: 12) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                        let itemHeight = 19 + width * 0.24
+                        let centerY = shelfContentMinY + 26
+                            + CGFloat(index) * (itemHeight + 12) + itemHeight / 2
+                        let half = max(geo.size.height / 2, 1)
+                        let t = max(-1, min(1, Double((centerY - half) / half)))
+                        ShelfTilt(t: t) {
                             shelfItem(item, width: width)
                         }
                         .onTapGesture { onSelect(item) }
                     }
                 }
+                .background(
+                    GeometryReader { contentGeo in
+                        Color.clear
+                            .onAppear {
+                                shelfContentMinY = contentGeo.frame(in: .named("shelfArea")).minY
+                            }
+                            .onChange(of: contentGeo.frame(in: .named("shelfArea")).minY) { _, newValue in
+                                shelfContentMinY = newValue
+                            }
+                    }
+                )
                 .frame(maxWidth: .infinity)
                 .padding(.top, 26)
                 .padding(.bottom, 150)
@@ -339,13 +356,6 @@ struct LibraryView: View {
                                   anchor: .top, perspective: 0.45)
                 .frame(width: width, height: width * 0.24, alignment: .top)
                 .clipped()
-                .overlay(alignment: .bottom) {
-                    // 板の厚み（手前の縁）
-                    LinearGradient(colors: [Color(white: 0.92), Color(white: 0.55)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(width: width * 0.80, height: 5)
-                        .shadow(color: .black.opacity(0.7), radius: 12, y: 9)
-                }
         }
         .contentShape(Rectangle())
     }
@@ -416,9 +426,8 @@ struct LibraryView: View {
 /// 棚の各項目を、画面中央からの距離で傾ける。
 /// 中央で最も寝て（真横に近く）、上では下面、下では上面が見える。
 struct ShelfTilt<Content: View>: View {
-    var viewportHeight: CGFloat
+    var t: Double
     @ViewBuilder var content: Content
-    @State private var t: Double = 0
 
     var body: some View {
         content
@@ -427,20 +436,5 @@ struct ShelfTilt<Content: View>: View {
             .offset(y: -t * 14)
             .scaleEffect(1 - abs(t) * 0.04)
             .opacity(1 - abs(t) * 0.20)
-            .background(
-                GeometryReader { geo in
-                    Color.clear
-                        .onAppear { update(geo) }
-                        .onChange(of: geo.frame(in: .named("shelfArea")).midY) { _, _ in
-                            update(geo)
-                        }
-                }
-            )
-    }
-
-    private func update(_ geo: GeometryProxy) {
-        let midY = geo.frame(in: .named("shelfArea")).midY
-        let half = max(viewportHeight / 2, 1)
-        t = max(-1, min(1, Double((midY - half) / half)))
     }
 }
