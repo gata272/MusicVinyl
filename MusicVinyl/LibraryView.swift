@@ -257,8 +257,19 @@ struct LibraryView: View {
 
     private func shelf(_ list: [LibraryItem]) -> some View {
         GeometryReader { geo in
-            let width = min(geo.size.width * 0.88, 560)
-            ScrollView(showsIndicators: false) {
+            // 広い画面（iPad・横向き）は背表紙の横並び、
+            // スマホ縦画面はジャケットの縦積み
+            if geo.size.width >= 700 || geo.size.width > geo.size.height * 1.15 {
+                shelfHorizontal(list, geo: geo)
+            } else {
+                shelfVertical(list, geo: geo)
+            }
+        }
+    }
+
+    private func shelfVertical(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
+        let width = min(geo.size.width * 0.88, 560)
+        return ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: -width * 0.30) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                         shelfItem(item, width: width)
@@ -271,7 +282,6 @@ struct LibraryView: View {
                 .padding(.bottom, 130)
             }
             .refreshable { await reload() }
-        }
     }
 
     private func shelfItem(_ item: LibraryItem, width: CGFloat) -> some View {
@@ -304,6 +314,50 @@ struct LibraryView: View {
             )
             .shadow(color: .black.opacity(0.5), radius: 8, y: 5)
         }
+        .contentShape(Rectangle())
+    }
+
+    /// 背表紙が横に並ぶ棚（広い画面用）
+    private func shelfHorizontal(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
+        let size = min(geo.size.height * 0.56, 340)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: -size * 0.34) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                    shelfSpineItem(item, size: size)
+                        .zIndex(Double(list.count - index))
+                        .onTapGesture { onSelect(item) }
+                }
+            }
+            .padding(.horizontal, 36)
+            .frame(height: geo.size.height)
+        }
+        .padding(.bottom, 76)
+    }
+
+    private func shelfSpineItem(_ item: LibraryItem, size: CGFloat) -> some View {
+        ZStack(alignment: .leading) {
+            jacketImage(item)
+                .frame(width: size, height: size)
+                .overlay(
+                    LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.28)],
+                                   startPoint: .leading, endPoint: .trailing)
+                )
+            ZStack {
+                Rectangle().fill(.black.opacity(0.42))
+                Text("\(item.name)  \(item.subtitle)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(1)
+                    .rotationEffect(.degrees(-90))
+                    .frame(width: size * 0.92)
+            }
+            .frame(width: 18, height: size)
+            .clipped()
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        .shadow(color: .black.opacity(0.55), radius: 14, x: 6, y: 10)
+        .rotation3DEffect(.degrees(-58), axis: (x: 0, y: 1, z: 0), perspective: 0.38)
         .contentShape(Rectangle())
     }
 
