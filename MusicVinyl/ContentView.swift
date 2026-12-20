@@ -176,15 +176,19 @@ struct ContentView: View {
         ZStack {
             background
             GeometryReader { geo in
-                // 盤は残りの高さに収まる大きさまで自動で縮む。
-                // （固定サイズだと曲情報・歌詞が増えたときに
-                //   上部の設定ボタンが画面外へ押し出されてしまう）
+                // GeometryReaderが画面より大きい幅を返す環境でも
+                // 見切れないよう、レイアウト幅に上限を付けて各行の幅を固定する。
+                let layoutWidth = geo.size.width >= 700
+                    ? min(geo.size.width, 640)
+                    : min(geo.size.width, 430)
+                let rowWidth = layoutWidth - 44
                 let compact = geo.size.height < 520
                 let infoHeight: CGFloat = compact ? 92 : 142
                 let reserved: CGFloat = 48 + infoHeight + 54 + 112 + 20
-                let side = max(170, min(geo.size.width - 64, geo.size.height - reserved))
+                let side = max(170, min(layoutWidth - 64, geo.size.height - reserved))
                 VStack(spacing: 0) {
                     topBar
+                        .frame(width: rowWidth)
                         .layoutPriority(1)
                     TurntableView(
                         engine: engine,
@@ -201,17 +205,17 @@ struct ContentView: View {
                         onScrub: scrubSeek
                     )
                     .frame(width: side, height: side)
-                    .frame(maxWidth: .infinity)
                     trackInfo(compact: compact)
-                        .frame(height: infoHeight, alignment: .top)
+                        .frame(width: rowWidth, height: infoHeight, alignment: .topLeading)
                         .clipped()
                     Spacer(minLength: 4)
                     progressBar
+                        .frame(width: rowWidth)
                     controls
+                        .frame(width: rowWidth)
                         .padding(.bottom, 14)
                         .layoutPriority(1)
                 }
-                .padding(.horizontal, 22)
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
