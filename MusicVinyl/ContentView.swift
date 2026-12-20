@@ -191,7 +191,7 @@ struct ContentView: View {
                 let compact = geo.size.height < 520
                 let infoHeight: CGFloat = compact ? 92 : 142
                 let reserved: CGFloat = 48 + infoHeight + 54 + 112 + 20
-                let side = max(170, min(layoutWidth - 64, geo.size.height - reserved))
+                let side = max(170, min(layoutWidth - 40, geo.size.height - reserved))
                 VStack(spacing: 0) {
                     topBar
                         .frame(width: rowWidth)
@@ -211,10 +211,10 @@ struct ContentView: View {
                         onScrub: scrubSeek
                     )
                     .frame(width: side, height: side)
+                    Spacer(minLength: 4)
                     trackInfo(compact: compact)
                         .frame(width: rowWidth, height: infoHeight, alignment: .topLeading)
                         .clipped()
-                    Spacer(minLength: 4)
                     progressBar
                         .frame(width: rowWidth)
                     controls
