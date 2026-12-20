@@ -574,8 +574,8 @@ struct TurntableView: View {
             let grooveRadius = radius * (0.97 - 0.55 * engine.progressFraction)
             let groove = needlePoint(center: center, pivot: pivot,
                                      grooveRadius: grooveRadius, armLength: armLength)
-            // アームレスト位置
-            let restAngle = 83.0 * .pi / 180
+            // アームレスト位置（参考どおり管は垂直。針は盤の外、シェルも枠内に収まる）
+            let restAngle = 90.0 * .pi / 180
             let rest = CGPoint(x: pivot.x + cos(restAngle) * armLength,
                                y: pivot.y + sin(restAngle) * armLength)
             // 浮き具合→レストへの寄り（小さい浮きでは少しだけ外へ）
@@ -590,13 +590,15 @@ struct TurntableView: View {
             }
             let armAngle = atan2(needle.y - pivot.y, needle.x - pivot.x)
 
-            // 支点プレート（半透明の大きな角丸）
-            let plateRect = CGRect(x: pivot.x - s * 0.13, y: pivot.y - s * 0.11,
-                                   width: s * 0.24, height: s * 0.30)
-            context.fill(Path(roundedRect: plateRect, cornerRadius: s * 0.09),
-                         with: .color(.white.opacity(0.10)))
-            context.stroke(Path(roundedRect: plateRect, cornerRadius: s * 0.09),
-                           with: .color(.white.opacity(0.16)), lineWidth: 1)
+            // 支点プレート（半透明の縦長オーバル。右端が枠内に収まる幅）
+            let plateRect = CGRect(x: pivot.x - s * 0.145, y: pivot.y - s * 0.105,
+                                   width: s * 0.215, height: s * 0.27)
+            context.fill(Path(ellipseIn: plateRect),
+                         with: .color(.black.opacity(0.22)))
+            context.fill(Path(ellipseIn: plateRect),
+                         with: .color(.white.opacity(0.06)))
+            context.stroke(Path(ellipseIn: plateRect),
+                           with: .color(.white.opacity(0.14)), lineWidth: 1)
 
             // 影
             let shadowOffset = CGPoint(x: 3 + lift * 9, y: 5 + lift * 13)
@@ -611,9 +613,9 @@ struct TurntableView: View {
             armPath.move(to: pivot)
             armPath.addLine(to: needle)
             context.stroke(armPath, with: .color(Color(white: 0.42)),
-                           style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                           style: StrokeStyle(lineWidth: s * 0.021, lineCap: .round))
             context.stroke(armPath, with: .color(Color(white: 0.86)),
-                           style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                           style: StrokeStyle(lineWidth: s * 0.016, lineCap: .round))
             var highlightPath = Path()
             highlightPath.move(to: CGPoint(x: pivot.x - 1, y: pivot.y - 1))
             highlightPath.addLine(to: CGPoint(x: needle.x - 1, y: needle.y - 1))
@@ -629,7 +631,7 @@ struct TurntableView: View {
                 collar.move(to: from)
                 collar.addLine(to: to)
                 context.stroke(collar, with: .color(Color(white: 0.05)),
-                               style: StrokeStyle(lineWidth: 10, lineCap: .butt))
+                               style: StrokeStyle(lineWidth: s * 0.030, lineCap: .butt))
             }
 
             // 黒ヘッドシェル（斜め）＋フィンガーリフト
@@ -640,11 +642,12 @@ struct TurntableView: View {
                                    width: s * 0.135, height: s * 0.060)
             shell.fill(Path(roundedRect: shellRect, cornerRadius: 5),
                        with: .color(Color(white: 0.05)))
+            // フィンガーリフトは参考画像どおり、シェルの下端から右側へ出す
             var liftPath = Path()
-            liftPath.move(to: CGPoint(x: s * 0.03, y: s * 0.028))
-            liftPath.addLine(to: CGPoint(x: s * 0.065, y: s * 0.052))
+            liftPath.move(to: CGPoint(x: s * 0.020, y: -s * 0.020))
+            liftPath.addLine(to: CGPoint(x: s * 0.004, y: -s * 0.068))
             shell.stroke(liftPath, with: .color(Color(white: 0.08)),
-                         style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                         style: StrokeStyle(lineWidth: s * 0.012, lineCap: .round))
 
             // 支点の黒ハウジング（横長の四角＋上の円柱）
             var housing = context
