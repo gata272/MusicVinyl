@@ -55,8 +55,10 @@ struct LibraryView: View {
         ZStack {
             // 深い赤の背景（棚の壁）
             RadialGradient(
-                colors: [Color(red: 0.48, green: 0.10, blue: 0.05),
-                         Color(red: 0.20, green: 0.03, blue: 0.02)],
+                colors: viewMode == .shelf
+                    ? [Color(white: 0.13), Color(white: 0.02)]
+                    : [Color(red: 0.48, green: 0.10, blue: 0.05),
+                       Color(red: 0.20, green: 0.03, blue: 0.02)],
                 center: .center, startRadius: 60, endRadius: 620
             )
             .ignoresSafeArea()
@@ -268,58 +270,69 @@ struct LibraryView: View {
     }
 
     private func shelfVertical(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
-        // 参考動画のように、ジャケットが平置きで重なって積まれる見た目。
-        // 強い遠近で上辺がすぼまり、手前の縁に背表紙文字が小さく入る。
-        let width = min(geo.size.width * 0.94, 620)
+        // 参考画像: 黒背景にジャケットの板が積まれ、背表紙は上辺にあって
+        // ジャケット色に染まり、スクロール位置で傾きが変わる。
+        let width = min(geo.size.width * 0.92, 620)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: -width * 0.16) {
-                    ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                LazyVStack(spacing: 30) {
+                    ForEach(list) { item in
                         shelfItem(item, width: width)
-                            .zIndex(Double(index))
                             .onTapGesture { onSelect(item) }
+                            .scrollTransition(.interactive) { content, phase in
+                                content
+                                    .rotation3DEffect(
+                                        .degrees(phase.value * -46),
+                                        axis: (x: 1, y: 0, z: 0),
+                                        perspective: 0.5
+                                    )
+                                    .scaleEffect(1 - abs(phase.value) * 0.06)
+                                    .opacity(1 - abs(phase.value) * 0.30)
+                            }
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.top, width * 0.22)
-                .padding(.bottom, 140)
+                .padding(.top, 26)
+                .padding(.bottom, 150)
             }
             .refreshable { await reload() }
     }
 
     private func shelfItem(_ item: LibraryItem, width: CGFloat) -> some View {
         VStack(spacing: 0) {
+            // 背表紙（上辺）。ジャケット画像をぼかして色を借りる
+            ZStack {
+                jacketImage(item)
+                    .frame(width: width, height: 19)
+                    .clipped()
+                    .overlay(Color.black.opacity(0.38))
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    Text(item.name)
+                        .font(.system(size: 11, weight: .bold))
+                        .lineLimit(1)
+                    Text(item.subtitle)
+                        .font(.system(size: 11))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+            }
+            .frame(width: width, height: 19)
+            .clipped()
+
+            // ジャケット面（平置きの板）
             jacketImage(item)
                 .frame(width: width, height: width)
                 .overlay(
-                    LinearGradient(colors: [.black.opacity(0.42), .clear, .white.opacity(0.10)],
+                    LinearGradient(colors: [.white.opacity(0.13), .clear, .black.opacity(0.38)],
                                    startPoint: .top, endPoint: .bottom)
                 )
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(.white.opacity(0.22)).frame(height: 1)
-                }
-                .rotation3DEffect(.degrees(63), axis: (x: 1, y: 0, z: 0), perspective: 0.55)
-                .frame(height: width * 0.46)
-                .shadow(color: .black.opacity(0.55), radius: 16, y: 10)
-            // 背表紙（手前の縁）。文字は中央に小さく
-            HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                Text(item.name)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .lineLimit(1)
-                Text(item.subtitle)
-                    .font(.system(size: 10))
-                    .opacity(0.7)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(.white.opacity(0.92))
-            .padding(.horizontal, 16)
-            .frame(width: width * 0.985, height: 17)
-            .background(
-                LinearGradient(colors: [Color(white: 0.20), Color(white: 0.08)],
-                               startPoint: .top, endPoint: .bottom)
-            )
-            .shadow(color: .black.opacity(0.6), radius: 10, y: 7)
+                .rotation3DEffect(.degrees(56), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+                .frame(height: width * 0.40)
+                .shadow(color: .black.opacity(0.65), radius: 18, y: 14)
         }
         .contentShape(Rectangle())
     }
