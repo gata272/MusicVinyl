@@ -293,7 +293,7 @@ struct LibraryView: View {
                 .padding(.bottom, 150)
             }
             .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
-                scrollGeo.contentOffset.y + scrollGeo.contentInsets.top
+                scrollGeo.visibleRect.minY
             } action: { _, newValue in
                 shelfScrollOffset = newValue
             }
@@ -424,7 +424,7 @@ struct ShelfTilt<Content: View>: View {
 
     var body: some View {
         content
-            .rotation3DEffect(.degrees(t * 55), axis: (x: 1, y: 0, z: 0),
+            .rotation3DEffect(.degrees(t * 60), axis: (x: 1, y: 0, z: 0),
                               perspective: 0.55)
             .offset(y: -t * 14)
             .scaleEffect(1 - abs(t) * 0.04)
