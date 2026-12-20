@@ -311,9 +311,10 @@ struct LibraryView: View {
         let tilt = abs(t) * 27 * Double.pi / 180
         let spineWidth = faceSize * (1 + 0.62 * sin(27 * Double.pi / 180)) // 常に同じ長さ
         let signedTilt = t * 27 * Double.pi / 180
-        // 背表紙の辺（下半分は上辺、上半分は下辺）が表紙の辺と一致し、
-        // 中央(t=0)でも跳ばない連続した位置
-        let spineOffset = faceSize / 2 * sin(signedTilt) + 11 * t / (t * t + 0.02).squareRoot()
+        // 背表紙は常に滑らかに動く。表紙の辺は下半分で背表紙の上端、
+        // 上半分で下端に付き、中央で表紙が見えなくなる瞬間に反対側へ移る
+        let spineOffset = faceSize / 2 * sin(signedTilt)
+        let faceOffset: CGFloat = t < 0 ? 11 : -11
         return ZStack {
             // ジャケット面
             jacketImage(item)
@@ -330,6 +331,7 @@ struct LibraryView: View {
                 )
                 .rotation3DEffect(.degrees(-90 - t * 27), axis: (x: 1, y: 0, z: 0),
                                   anchor: .center, perspective: 0.45)
+                .offset(y: faceOffset)
                 .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
 
             // 背表紙（ジャケット面と直角の面）
