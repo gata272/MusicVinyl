@@ -274,33 +274,19 @@ struct LibraryView: View {
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
         let width = min(geo.size.width * 0.92, 620)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 22) {
+                LazyVStack(spacing: 16) {
                     ForEach(list) { item in
-                        shelfItem(item, width: width)
-                            .onTapGesture { onSelect(item) }
-                            .visualEffect { content, proxy in
-                                // 画面中央からの距離で傾く（円筒状の積み方）。
-                                // scrollTransitionの位相は端で切れる時だけ
-                                // 変化するので使わない。
-                                let frame = proxy.frame(in: .scrollView(axis: .vertical))
-                                let viewport = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? 800
-                                let t = max(-1, min(1, (frame.midY - viewport / 2) / (viewport / 2)))
-                                return content
-                                    .rotation3DEffect(
-                                        .degrees(t * 52),
-                                        axis: (x: 1, y: 0, z: 0),
-                                        perspective: 0.55
-                                    )
-                                    .offset(y: -t * 16)
-                                    .scaleEffect(1 - abs(t) * 0.04)
-                                    .opacity(1 - abs(t) * 0.22)
-                            }
+                        ShelfTilt(viewportHeight: geo.size.height) {
+                            shelfItem(item, width: width)
+                        }
+                        .onTapGesture { onSelect(item) }
                     }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.top, 26)
                 .padding(.bottom, 150)
             }
+            .coordinateSpace(name: "shelfArea")
             .refreshable { await reload() }
     }
 
@@ -349,9 +335,9 @@ struct LibraryView: View {
                 .overlay(alignment: .top) {
                     Rectangle().fill(.white.opacity(0.35)).frame(height: 1)
                 }
-                .rotation3DEffect(.degrees(-88), axis: (x: 1, y: 0, z: 0),
+                .rotation3DEffect(.degrees(-78), axis: (x: 1, y: 0, z: 0),
                                   anchor: .top, perspective: 0.45)
-                .frame(width: width, height: width * 0.30, alignment: .top)
+                .frame(width: width, height: width * 0.24, alignment: .top)
                 .clipped()
                 .overlay(alignment: .bottom) {
                     // 板の厚み（手前の縁）
@@ -423,5 +409,38 @@ struct LibraryView: View {
         playlists = playlistResult.items
         needsReconnect = albumResult.needsReconnect || playlistResult.needsReconnect
         loading = false
+    }
+}
+
+
+/// 棚の各項目を、画面中央からの距離で傾ける。
+/// 中央で最も寝て（真横に近く）、上では下面、下では上面が見える。
+struct ShelfTilt<Content: View>: View {
+    var viewportHeight: CGFloat
+    @ViewBuilder var content: Content
+    @State private var t: Double = 0
+
+    var body: some View {
+        content
+            .rotation3DEffect(.degrees(t * 50), axis: (x: 1, y: 0, z: 0),
+                              perspective: 0.55)
+            .offset(y: -t * 14)
+            .scaleEffect(1 - abs(t) * 0.04)
+            .opacity(1 - abs(t) * 0.20)
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { update(geo) }
+                        .onChange(of: geo.frame(in: .named("shelfArea")).midY) { _, _ in
+                            update(geo)
+                        }
+                }
+            )
+    }
+
+    private func update(_ geo: GeometryProxy) {
+        let midY = geo.frame(in: .named("shelfArea")).midY
+        let half = max(viewportHeight / 2, 1)
+        t = max(-1, min(1, Double((midY - half) / half)))
     }
 }
