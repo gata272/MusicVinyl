@@ -1,11 +1,22 @@
 import SwiftUI
 
 enum DiscStyle: String, CaseIterable, Identifiable {
+    case auto = "おまかせ"
     case black = "ブラック"
-    case clear = "クリア"
+    case glitter = "グリッター"
+    case splatter = "スプラッター"
+    case marble = "マーブル"
+    case whiteMarble = "ホワイトマーブル"
     case color = "カラー"
     case picture = "ピクチャー"
     var id: String { rawValue }
+
+    /// おまかせ時は曲ごとに模様が決まる（同じ曲では同じ模様）
+    func resolved(seed: UInt64) -> DiscStyle {
+        guard self == .auto else { return self }
+        let styles: [DiscStyle] = [.black, .glitter, .splatter, .marble, .whiteMarble, .color]
+        return styles[Int(seed % UInt64(styles.count))]
+    }
 }
 
 /// ターンテーブル一式（ジャケット・盤・トーンアーム）。
@@ -18,6 +29,9 @@ struct TurntableView: View {
     var discStyle: DiscStyle
     var trackTitle: String = ""
     var trackArtist: String = ""
+    var albumName: String = ""
+    /// 模様の種（曲IDのハッシュ）。曲ごとに模様が変わる
+    var patternSeed: UInt64 = 0
     var showJacket: Bool
     @Binding var jacketFront: Bool
     var onTapDisc: () -> Void
@@ -29,6 +43,8 @@ struct TurntableView: View {
     @State private var dragLastAngle: Double = 0
     @State private var dragMoved: CGFloat = 0
     @State private var dragStartTime = Date()
+
+    private var style: DiscStyle { discStyle.resolved(seed: patternSeed) }
 
     // ジオメトリ（辺Sに対する割合）。針は盤右側の溝を外周から内周へ進む。
     private let centerRatio = CGPoint(x: 0.45, y: 0.52)
@@ -116,9 +132,7 @@ struct TurntableView: View {
             // 回る部分
             ZStack {
                 discBase(diameter: diameter)
-                if discStyle == .clear || discStyle == .color {
-                    splatter(diameter: diameter)
-                }
+                pattern(diameter: diameter)
                 grooves(diameter: diameter)
                 label(diameter: diameter)
             }
@@ -173,35 +187,43 @@ struct TurntableView: View {
 
     @ViewBuilder
     private func discBase(diameter: CGFloat) -> some View {
-        switch discStyle {
-        case .black:
+        switch style {
+        case .black, .glitter:
             Circle().fill(
                 RadialGradient(
                     colors: [Color(white: 0.13), Color(white: 0.045)],
                     center: .center, startRadius: diameter * 0.1, endRadius: diameter * 0.5
                 )
             )
-        case .color:
+        case .color, .marble:
             Circle().fill(
                 RadialGradient(
-                    colors: [tintColor(brightness: 0.85), tintColor(brightness: 0.42)],
+                    colors: [tintColor(brightness: 0.92), tintColor(brightness: 0.55)],
                     center: .center, startRadius: diameter * 0.1, endRadius: diameter * 0.5
                 )
             )
-        case .clear:
+        case .splatter:
+            // 半透明のクリア盤にジャケット色が透ける
             ZStack {
-                Circle().fill(.white.opacity(0.10))
+                Circle().fill(tintColor(brightness: 1.05).opacity(0.42))
                 if let artwork {
                     Image(uiImage: artwork)
                         .resizable()
                         .scaledToFill()
                         .frame(width: diameter, height: diameter)
-                        .blur(radius: 26)
-                        .opacity(0.5)
+                        .blur(radius: 30)
+                        .opacity(0.45)
                         .clipShape(Circle())
                 }
-                Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                Circle().fill(.white.opacity(0.14))
             }
+        case .whiteMarble:
+            Circle().fill(
+                RadialGradient(
+                    colors: [Color(white: 0.96), Color(white: 0.84)],
+                    center: .center, startRadius: diameter * 0.1, endRadius: diameter * 0.5
+                )
+            )
         case .picture:
             if let artwork {
                 Image(uiImage: artwork)
@@ -212,7 +234,112 @@ struct TurntableView: View {
             } else {
                 Circle().fill(Color(white: 0.10))
             }
+        case .auto:
+            Circle().fill(Color(white: 0.08))
         }
+    }
+
+    /// 模様レイヤー（曲IDを種にした決定的な疑似乱数で描く）
+    @ViewBuilder
+    private func pattern(diameter: CGFloat) -> some View {
+        switch style {
+        case .glitter:
+            glitter(diameter: diameter)
+        case .splatter, .color:
+            splatter(diameter: diameter)
+        case .marble:
+            marbleBlobs(diameter: diameter)
+        case .whiteMarble:
+            marbleWisps(diameter: diameter)
+        default:
+            EmptyView()
+        }
+    }
+
+    private func makeRandom(seedOffset: UInt64) -> () -> Double {
+        var seed = patternSeed &+ seedOffset &* 0x9E3779B97F4A7C15
+        if seed == 0 { seed = 0x2545F4914F6CDD1D }
+        return {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
+            return Double(seed % 100000) / 100000
+        }
+    }
+
+    /// 黒盤に銀ラメ
+    private func glitter(diameter: CGFloat) -> some View {
+        Canvas { context, size in
+            let rand = makeRandom(seedOffset: 1)
+            for _ in 0..<2600 {
+                let angle = rand() * 2 * .pi
+                let r = sqrt(rand()) * diameter * 0.49
+                let p = CGPoint(x: size.width / 2 + cos(angle) * r,
+                                y: size.height / 2 + sin(angle) * r)
+                let d = 0.6 + rand() * 1.7
+                context.fill(
+                    Path(ellipseIn: CGRect(x: p.x, y: p.y, width: d, height: d)),
+                    with: .color(.white.opacity(0.14 + rand() * 0.55))
+                )
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .clipShape(Circle())
+        .allowsHitTesting(false)
+    }
+
+    /// 色盤に黒い有機ブロブ（牛柄マーブル）
+    private func marbleBlobs(diameter: CGFloat) -> some View {
+        Canvas { context, size in
+            let rand = makeRandom(seedOffset: 2)
+            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+            for _ in 0..<26 {
+                let angle = rand() * 2 * .pi
+                let dist = (0.18 + rand() * 0.34) * diameter
+                let blobCenter = CGPoint(x: center.x + cos(angle) * dist,
+                                         y: center.y + sin(angle) * dist)
+                let baseR = diameter * (0.05 + rand() * 0.13)
+                // 重なった円で有機的な形にする
+                for _ in 0..<7 {
+                    let a = rand() * 2 * .pi
+                    let d = rand() * baseR * 0.9
+                    let r = baseR * (0.45 + rand() * 0.65)
+                    let rect = CGRect(x: blobCenter.x + cos(a) * d - r,
+                                      y: blobCenter.y + sin(a) * d - r,
+                                      width: r * 2, height: r * 2)
+                    context.fill(Path(ellipseIn: rect),
+                                 with: .color(Color(white: 0.06).opacity(0.92)))
+                }
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .clipShape(Circle())
+        .allowsHitTesting(false)
+    }
+
+    /// 白盤に灰色の筋（ホワイトマーブル）
+    private func marbleWisps(diameter: CGFloat) -> some View {
+        Canvas { context, size in
+            let rand = makeRandom(seedOffset: 3)
+            for _ in 0..<90 {
+                var path = Path()
+                var point = CGPoint(x: rand() * size.width, y: rand() * size.height)
+                path.move(to: point)
+                for _ in 0..<4 {
+                    let control = CGPoint(x: point.x + (rand() - 0.5) * diameter * 0.5,
+                                          y: point.y + (rand() - 0.5) * diameter * 0.5)
+                    point = CGPoint(x: point.x + (rand() - 0.5) * diameter * 0.7,
+                                    y: point.y + (rand() - 0.5) * diameter * 0.7)
+                    path.addQuadCurve(to: point, control: control)
+                }
+                context.stroke(
+                    path,
+                    with: .color(Color(white: 0.42).opacity(0.05 + rand() * 0.13)),
+                    style: StrokeStyle(lineWidth: 0.6 + rand() * 1.8, lineCap: .round)
+                )
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .clipShape(Circle())
+        .allowsHitTesting(false)
     }
 
     private func tintColor(brightness: CGFloat) -> Color {
@@ -232,7 +359,7 @@ struct TurntableView: View {
         Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
             let outer = diameter * 0.485
-            let inner = diameter * (discStyle == .picture ? 0.13 : 0.175)
+            let inner = diameter * (style == .picture ? 0.13 : 0.20)
             // 溝
             var r = outer
             var i = 0
@@ -241,7 +368,7 @@ struct TurntableView: View {
                 let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
                 context.stroke(
                     Path(ellipseIn: rect),
-                    with: .color(.white.opacity(isBand ? 0.16 : (i % 2 == 0 ? 0.055 : 0.03))),
+                    with: .color(grooveColor(isBand: isBand, index: i)),
                     lineWidth: isBand ? 2.2 : 0.8
                 )
                 r -= isBand ? 5 : 2.6
@@ -260,65 +387,120 @@ struct TurntableView: View {
         .allowsHitTesting(false)
     }
 
+    private func grooveColor(isBand: Bool, index: Int) -> Color {
+        if style == .whiteMarble {
+            return .black.opacity(isBand ? 0.10 : (index % 2 == 0 ? 0.05 : 0.025))
+        }
+        return .white.opacity(isBand ? 0.16 : (index % 2 == 0 ? 0.055 : 0.03))
+    }
+
     private func label(diameter: CGFloat) -> some View {
-        let labelDiameter = diameter * (discStyle == .picture ? 0.26 : 0.38)
+        let labelDiameter = diameter * (style == .picture ? 0.26 : 0.40)
         return ZStack {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [tintColor(brightness: 1.0), tintColor(brightness: 0.78)],
-                        center: .center, startRadius: 2, endRadius: labelDiameter * 0.5
+            switch style {
+            case .black, .marble, .whiteMarble:
+                // ジャケットの円＋白リング＋円弧文字
+                Circle().fill(.white)
+                    .frame(width: labelDiameter, height: labelDiameter)
+                if let artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
+                        .clipShape(Circle())
+                } else {
+                    Circle().fill(tintColor(brightness: 0.9))
+                        .frame(width: labelDiameter * 0.86, height: labelDiameter * 0.86)
+                }
+                CurvedText(text: trackArtist, radius: labelDiameter * 0.465,
+                           fontSize: max(6, labelDiameter * 0.052), flip: false)
+                    .foregroundStyle(.black.opacity(0.72))
+                CurvedText(text: albumName, radius: labelDiameter * 0.465,
+                           fontSize: max(6, labelDiameter * 0.052), flip: true)
+                    .foregroundStyle(.black.opacity(0.72))
+            case .glitter:
+                // 黒ラベルに白文字
+                Circle().fill(Color(white: 0.03))
+                    .frame(width: labelDiameter, height: labelDiameter)
+                labelText(color: .white, labelDiameter: labelDiameter)
+            default:
+                // ジャケット色の単色ラベルに曲名・アーティスト名
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [tintColor(brightness: 1.0), tintColor(brightness: 0.78)],
+                            center: .center, startRadius: 2, endRadius: labelDiameter * 0.5
+                        )
                     )
-                )
-                .frame(width: labelDiameter, height: labelDiameter)
-            Circle()
-                .strokeBorder(.black.opacity(0.45), lineWidth: 1.2)
-                .frame(width: labelDiameter, height: labelDiameter)
-            Circle()
-                .strokeBorder(.black.opacity(0.28), lineWidth: 1)
-                .frame(width: labelDiameter * 0.88, height: labelDiameter * 0.88)
-            // ラベルに刷られた曲名とアーティスト名（盤と一緒に回る）
-            VStack(spacing: labelDiameter * 0.30) {
-                Text(trackTitle)
-                    .font(.system(size: max(9, labelDiameter * 0.105), weight: .bold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                Text(trackArtist)
-                    .font(.system(size: max(7, labelDiameter * 0.072), weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+                    .frame(width: labelDiameter, height: labelDiameter)
+                Circle()
+                    .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+                    .frame(width: labelDiameter * 0.92, height: labelDiameter * 0.92)
+                labelText(color: labelTextColor, labelDiameter: labelDiameter)
             }
-            .foregroundStyle(.black.opacity(0.78))
-            .frame(width: labelDiameter * 0.82)
+            Circle()
+                .strokeBorder(.black.opacity(0.35), lineWidth: 1)
+                .frame(width: labelDiameter, height: labelDiameter)
             // センターホール
             Circle()
                 .fill(Color(white: 0.08))
-                .frame(width: diameter * 0.052, height: diameter * 0.052)
+                .frame(width: diameter * 0.045, height: diameter * 0.045)
         }
         .allowsHitTesting(false)
     }
 
-    /// カラー/クリア盤の放射スプラッター模様（決定的な疑似乱数）
+    private var labelTextColor: Color {
+        guard let c = artworkAverage else { return .white }
+        let luminance = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+        return luminance > 0.62 ? .black.opacity(0.8) : .white
+    }
+
+    private func labelText(color: Color, labelDiameter: CGFloat) -> some View {
+        VStack(spacing: labelDiameter * 0.30) {
+            Text(trackTitle)
+                .font(.system(size: max(9, labelDiameter * 0.105), weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(trackArtist)
+                .font(.system(size: max(7, labelDiameter * 0.072), weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .foregroundStyle(color)
+        .frame(width: labelDiameter * 0.82)
+    }
+
+    /// 放射スプラッター（クリア盤に色と白が飛ぶ）
     private func splatter(diameter: CGFloat) -> some View {
         Canvas { context, size in
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            var seed: UInt64 = 0x9E3779B97F4A7C15
-            func rand() -> Double {
-                seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17
-                return Double(seed % 10000) / 10000
-            }
-            for _ in 0..<420 {
+            let rand = makeRandom(seedOffset: 4)
+            for _ in 0..<520 {
                 let angle = rand() * 2 * .pi
                 let r0 = diameter * (0.20 + rand() * 0.10)
-                let r1 = diameter * (0.34 + rand() * 0.15)
+                let r1 = diameter * (0.32 + rand() * 0.17)
                 var path = Path()
                 path.move(to: CGPoint(x: center.x + cos(angle) * r0, y: center.y + sin(angle) * r0))
                 path.addLine(to: CGPoint(x: center.x + cos(angle) * r1, y: center.y + sin(angle) * r1))
-                let bright = rand()
+                let isWhite = rand() < 0.55
+                let color = isWhite
+                    ? Color.white.opacity(0.18 + rand() * 0.42)
+                    : tintColor(brightness: 1.05).opacity(0.35 + rand() * 0.5)
                 context.stroke(
                     path,
-                    with: .color(.white.opacity(0.05 + bright * 0.16)),
-                    style: StrokeStyle(lineWidth: 0.7 + rand() * 1.6, lineCap: .round)
+                    with: .color(color),
+                    style: StrokeStyle(lineWidth: 0.8 + rand() * 2.4, lineCap: .round)
+                )
+            }
+            // 飛沫の点
+            for _ in 0..<160 {
+                let angle = rand() * 2 * .pi
+                let r = diameter * (0.22 + rand() * 0.27)
+                let p = CGPoint(x: center.x + cos(angle) * r, y: center.y + sin(angle) * r)
+                let d = 1 + rand() * 4
+                context.fill(
+                    Path(ellipseIn: CGRect(x: p.x, y: p.y, width: d, height: d)),
+                    with: .color(tintColor(brightness: 1.05).opacity(0.4 + rand() * 0.5))
                 )
             }
         }
@@ -497,5 +679,28 @@ struct TurntableView: View {
         let by = center.y + a * uy
         // 盤の右側の交点
         return CGPoint(x: bx - h * uy, y: by + h * ux)
+    }
+}
+
+/// ラベルの白リングに沿う円弧文字
+struct CurvedText: View {
+    var text: String
+    var radius: CGFloat
+    var fontSize: CGFloat
+    var flip: Bool // trueで下側の弧
+
+    var body: some View {
+        let chars = Array(text.prefix(42))
+        let step = fontSize * 0.78 / max(radius, 1) // 1文字分の角度（ラジアン）
+        ZStack {
+            ForEach(Array(chars.enumerated()), id: \.offset) { index, char in
+                let offset = (Double(index) - Double(chars.count - 1) / 2) * step
+                let angle = flip ? (Double.pi / 2 - offset) : (-Double.pi / 2 + offset)
+                Text(String(char))
+                    .font(.system(size: fontSize, weight: .medium))
+                    .rotationEffect(.radians(flip ? angle - Double.pi / 2 : angle + Double.pi / 2))
+                    .offset(x: cos(angle) * radius, y: sin(angle) * radius)
+            }
+        }
     }
 }
