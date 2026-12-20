@@ -313,7 +313,7 @@ struct LibraryView: View {
         let signedTilt = t * 27 * Double.pi / 180
         // 背表紙の辺（下半分は上辺、上半分は下辺）が表紙の辺と一致し、
         // 中央(t=0)でも跳ばない連続した位置
-        let spineOffset = faceSize / 2 * sin(signedTilt) + 11 * t
+        let spineOffset = faceSize / 2 * sin(signedTilt) + 11 * t / (t * t + 0.02).squareRoot()
         return ZStack {
             // ジャケット面
             jacketImage(item)
