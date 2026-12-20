@@ -180,7 +180,7 @@ struct ContentView: View {
                 // 見切れないよう、レイアウト幅に上限を付けて各行の幅を固定する。
                 let layoutWidth = geo.size.width >= 700
                     ? min(geo.size.width, 640)
-                    : min(geo.size.width, 430)
+                    : geo.size.width
                 let rowWidth = layoutWidth - 44
                 let compact = geo.size.height < 520
                 let infoHeight: CGFloat = compact ? 92 : 142
@@ -234,25 +234,28 @@ struct ContentView: View {
     // MARK: - 背景
 
     private var background: some View {
-        ZStack {
-            Color.black
-            if let artwork = spotify.artwork {
-                Image(uiImage: artwork)
-                    .resizable()
-                    .scaledToFill()
-                    .blur(radius: 70)
-                    .opacity(0.55)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .ignoresSafeArea()
-            }
-            LinearGradient(
-                colors: [.black.opacity(0.25), .black.opacity(0.72)],
-                startPoint: .top, endPoint: .bottom
-            )
+        // 画像をZStackに直接置くと、ジャケットの元サイズが
+        // レイアウト全体を押し広げて見切れる。overlayで重ねる。
+        Color.black
             .ignoresSafeArea()
-        }
-        .animation(.easeInOut(duration: 0.8), value: spotify.track?.id)
+            .overlay {
+                if let artwork = spotify.artwork {
+                    Image(uiImage: artwork)
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 70)
+                        .opacity(0.55)
+                }
+            }
+            .overlay {
+                LinearGradient(
+                    colors: [.black.opacity(0.25), .black.opacity(0.72)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
+            .clipped()
+            .animation(.easeInOut(duration: 0.8), value: spotify.track?.id)
     }
 
     // MARK: - 上部バー
