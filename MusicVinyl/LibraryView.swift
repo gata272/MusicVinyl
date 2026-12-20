@@ -277,13 +277,13 @@ struct LibraryView: View {
         return ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 12) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                        let itemHeight = 19 + width * 0.24
+                        let itemHeight: CGFloat = 118
                         let centerY = 26 + CGFloat(index) * (itemHeight + 12)
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
                         ShelfTilt(t: t) {
-                            shelfItem(item, width: width)
+                            shelfItem(item, width: width, t: t)
                         }
                         .onTapGesture { onSelect(item) }
                     }
@@ -300,12 +300,31 @@ struct LibraryView: View {
             .refreshable { await reload() }
     }
 
-    private func shelfItem(_ item: LibraryItem, width: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            // 背表紙（上辺）。ジャケット画像をぼかして色を借りる
+    /// 棚の1枚。ジャケット面と背表紙は直角の2面として描く。
+    /// 角度θ = -90 + t*55（tは中央からの距離、-1上〜+1下）。
+    /// 中央(t=0)ではジャケット面が真横になり背表紙だけ読める。
+    /// 上(t<0)では下面、下(t>0)では上面が見える。
+    private func shelfItem(_ item: LibraryItem, width: CGFloat, t: Double) -> some View {
+        ZStack {
+            // ジャケット面
+            jacketImage(item)
+                .frame(width: width, height: width)
+                .overlay(
+                    LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
+                                   startPoint: .top, endPoint: .bottom)
+                )
+                .overlay(
+                    LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                )
+                .rotation3DEffect(.degrees(-90 + t * 55), axis: (x: 1, y: 0, z: 0),
+                                  anchor: .center, perspective: 0.5)
+                .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
+
+            // 背表紙（ジャケット面と直角の面）
             ZStack {
                 jacketImage(item)
-                    .frame(width: width, height: 19)
+                    .frame(width: width, height: 22)
                     .clipped()
                     .blur(radius: 7)
                     .saturation(1.25)
@@ -325,31 +344,14 @@ struct LibraryView: View {
                 .padding(.horizontal, 14)
                 .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
             }
-            .frame(width: width, height: 19)
+            .frame(width: width, height: 22)
             .clipped()
+            .rotation3DEffect(.degrees(t * 55), axis: (x: 1, y: 0, z: 0),
+                              anchor: .center, perspective: 0.5)
+            .offset(y: t * 42)
             .zIndex(2)
-
-            // ジャケット面（平置きの板）。参考画像は上辺が最も広く
-            // 下へすぼまる台形なので、回転方向は負、上辺を軸にする。
-            jacketImage(item)
-                .frame(width: width, height: width)
-                .overlay(
-                    LinearGradient(colors: [.white.opacity(0.20), .clear, .black.opacity(0.45)],
-                                   startPoint: .top, endPoint: .bottom)
-                )
-                .overlay(
-                    // 光沢の帯
-                    LinearGradient(colors: [.clear, .white.opacity(0.16), .clear],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                )
-                .overlay(alignment: .top) {
-                    Rectangle().fill(.white.opacity(0.35)).frame(height: 1)
-                }
-                .rotation3DEffect(.degrees(-84), axis: (x: 1, y: 0, z: 0),
-                                  anchor: .top, perspective: 0.45)
-                .frame(width: width, height: width * 0.24, alignment: .top)
-                .clipped()
         }
+        .frame(width: width, height: 118)
         .contentShape(Rectangle())
     }
 
@@ -424,9 +426,7 @@ struct ShelfTilt<Content: View>: View {
 
     var body: some View {
         content
-            .rotation3DEffect(.degrees(t * 60), axis: (x: 1, y: 0, z: 0),
-                              perspective: 0.55)
-            .offset(y: -t * 14)
+            .offset(y: -t * 10)
             .scaleEffect(1 - abs(t) * 0.04)
             .opacity(1 - abs(t) * 0.20)
     }
