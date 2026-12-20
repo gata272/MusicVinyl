@@ -253,51 +253,57 @@ struct LibraryView: View {
         .refreshable { await reload() }
     }
 
-    // MARK: - 棚（背表紙）
+    // MARK: - 棚（ジャケットの縦積み）
 
     private func shelf(_ list: [LibraryItem]) -> some View {
         GeometryReader { geo in
-            let size = min(geo.size.height * 0.52, 300)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: -size * 0.34) {
+            let width = min(geo.size.width * 0.88, 560)
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: -width * 0.30) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                        shelfItem(item, size: size)
-                            .zIndex(Double(list.count - index))
+                        shelfItem(item, width: width)
+                            .zIndex(Double(index))
                             .onTapGesture { onSelect(item) }
                     }
                 }
-                .padding(.horizontal, 28)
-                .frame(height: geo.size.height)
+                .frame(maxWidth: .infinity)
+                .padding(.top, width * 0.30)
+                .padding(.bottom, 130)
             }
+            .refreshable { await reload() }
         }
-        .padding(.bottom, 76)
     }
 
-    private func shelfItem(_ item: LibraryItem, size: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
+    private func shelfItem(_ item: LibraryItem, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
             jacketImage(item)
-                .frame(width: size, height: size)
+                .frame(width: width, height: width)
                 .overlay(
-                    LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.28)],
-                                   startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.30)],
+                                   startPoint: .top, endPoint: .bottom)
                 )
-            // 背表紙
-            ZStack {
-                Rectangle().fill(.black.opacity(0.42))
-                Text("\(item.name)  \(item.subtitle)")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.92))
+                .rotation3DEffect(.degrees(57), axis: (x: 1, y: 0, z: 0), perspective: 0.42)
+                .frame(height: width * 0.54)
+            // 背表紙（手前の縁）
+            HStack(spacing: 6) {
+                Text(item.name)
+                    .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: size * 0.92)
+                Text(item.subtitle)
+                    .font(.system(size: 11))
+                    .opacity(0.75)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .frame(width: 16, height: size)
-            .clipped()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(width: width, height: 22)
+            .background(
+                LinearGradient(colors: [Color(white: 0.16), Color(white: 0.07)],
+                               startPoint: .top, endPoint: .bottom)
+            )
+            .shadow(color: .black.opacity(0.5), radius: 8, y: 5)
         }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-        .shadow(color: .black.opacity(0.55), radius: 14, x: 6, y: 10)
-        .rotation3DEffect(.degrees(-58), axis: (x: 0, y: 1, z: 0), perspective: 0.38)
         .contentShape(Rectangle())
     }
 
