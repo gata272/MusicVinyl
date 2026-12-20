@@ -275,9 +275,9 @@ struct LibraryView: View {
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
         let width = min(geo.size.width * 0.76, 520)
         return ScrollView(showsIndicators: false) {
-                LazyVStack(spacing: 18) {
+                LazyVStack(spacing: 8) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                        let itemHeight: CGFloat = 118
+                        let itemHeight: CGFloat = 96
                         let centerY = 26 + CGFloat(index) * (itemHeight + 18)
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
@@ -314,7 +314,7 @@ struct LibraryView: View {
         // 背表紙は常に滑らかに動く。表紙の辺は下半分で背表紙の上端、
         // 上半分で下端に付き、中央で表紙が見えなくなる瞬間に反対側へ移る
         let spineOffset = faceSize / 2 * sin(signedTilt)
-        let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (11 + 9 * sin(tilt))
+        let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (8 + 9 * sin(tilt))
         return ZStack {
             // ジャケット面
             jacketImage(item)
@@ -337,7 +337,7 @@ struct LibraryView: View {
             // 背表紙（ジャケット面と直角の面）
             ZStack {
                 jacketImage(item)
-                    .frame(width: spineWidth, height: 22)
+                    .frame(width: spineWidth, height: 16)
                     .clipped()
                     .blur(radius: 7)
                     .saturation(1.25)
@@ -345,10 +345,10 @@ struct LibraryView: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(item.name)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .lineLimit(1)
                     Text(item.subtitle)
-                        .font(.system(size: 11))
+                        .font(.system(size: 10))
                         .opacity(0.85)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -357,14 +357,14 @@ struct LibraryView: View {
                 .padding(.horizontal, 14)
                 .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
             }
-            .frame(width: spineWidth, height: 22)
+            .frame(width: spineWidth, height: 16)
             .clipped()
             .rotation3DEffect(.degrees(-t * 27), axis: (x: 1, y: 0, z: 0),
                               anchor: .center, perspective: 0.20)
             .offset(y: spineOffset)
             .zIndex(2)
         }
-        .frame(width: width, height: 118)
+        .frame(width: width, height: 96)
         .contentShape(Rectangle())
     }
 
