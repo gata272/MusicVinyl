@@ -78,7 +78,10 @@ struct TurntableView: View {
                                 let point = CGPoint(x: value.location.x + s * 0.58,
                                                     y: value.location.y)
                                 let angle = atan2(point.y - pivot.y, point.x - pivot.x)
-                                let clamped = min(max(angle, 0.35), 1.62)
+                                // アームレスト（83°）付近から内周の溝（約128°）まで。
+                                // 上限が小さいと針先が盤の縁（中心から0.42）に届かず、
+                                // 最接近でも0.429までしか寄れないため再生が始まらない。
+                                let clamped = min(max(angle, 1.35), 2.25)
                                 let length = armLengthRatio * s
                                 dragNeedleRatio = CGPoint(
                                     x: (pivot.x + cos(clamped) * length) / s,
@@ -156,34 +159,7 @@ struct TurntableView: View {
             .frame(width: diameter, height: diameter)
             .rotationEffect(.degrees(engine.angle + scrubOffset))
 
-            // 光の反射（回らない）
-            Circle()
-                .fill(
-                    AngularGradient(
-                        stops: [
-                            .init(color: .clear, location: 0.00),
-                            .init(color: .white.opacity(0.14), location: 0.10),
-                            .init(color: .clear, location: 0.22),
-                            .init(color: .clear, location: 0.50),
-                            .init(color: .white.opacity(0.10), location: 0.60),
-                            .init(color: .clear, location: 0.72),
-                            .init(color: .clear, location: 1.00)
-                        ],
-                        center: .center
-                    )
-                )
-                .frame(width: diameter, height: diameter)
-                .blendMode(.screen)
-                .allowsHitTesting(false)
 
-            Circle()
-                .strokeBorder(
-                    AngularGradient(colors: [.white.opacity(0.28), .clear, .clear, .white.opacity(0.10), .clear],
-                                    center: .center),
-                    lineWidth: 1.2
-                )
-                .frame(width: diameter, height: diameter)
-                .allowsHitTesting(false)
             Circle()
                 .strokeBorder(.black.opacity(0.7), lineWidth: 1.5)
                 .frame(width: diameter, height: diameter)
@@ -613,7 +589,7 @@ struct TurntableView: View {
             shadowPath.move(to: CGPoint(x: pivot.x + shadowOffset.x, y: pivot.y + shadowOffset.y))
             shadowPath.addLine(to: CGPoint(x: needle.x + shadowOffset.x, y: needle.y + shadowOffset.y))
             context.stroke(shadowPath, with: .color(.black.opacity(0.35 - lift * 0.12)),
-                           style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 7.5, lineCap: .round))
 
             // カウンターウェイト（支点の反対側）
             let tail = CGPoint(x: pivot.x - cos(armAngle) * s * 0.085,
@@ -641,9 +617,9 @@ struct TurntableView: View {
             armPath.move(to: pivot)
             armPath.addLine(to: needle)
             context.stroke(armPath, with: .color(Color(white: 0.35)),
-                           style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 9, lineCap: .round))
             context.stroke(armPath, with: .color(Color(white: 0.78)),
-                           style: StrokeStyle(lineWidth: 5.5, lineCap: .round))
+                           style: StrokeStyle(lineWidth: 7.5, lineCap: .round))
             var highlightPath = Path()
             highlightPath.move(to: CGPoint(x: pivot.x - 1.2, y: pivot.y - 1.2))
             highlightPath.addLine(to: CGPoint(x: needle.x - 1.2, y: needle.y - 1.2))
@@ -655,8 +631,8 @@ struct TurntableView: View {
             var shell = context
             shell.translateBy(x: needle.x, y: needle.y)
             shell.rotate(by: .radians(shellAngle))
-            let shellRect = CGRect(x: -s * 0.075, y: -s * 0.026,
-                                   width: s * 0.105, height: s * 0.052)
+            let shellRect = CGRect(x: -s * 0.085, y: -s * 0.032,
+                                   width: s * 0.125, height: s * 0.064)
             shell.fill(Path(roundedRect: shellRect, cornerRadius: 5),
                        with: .linearGradient(
                            Gradient(colors: [Color(white: 0.16), Color(white: 0.05)]),
@@ -675,7 +651,7 @@ struct TurntableView: View {
             context.fill(Path(ellipseIn: tipRect), with: .color(.white))
 
             // 支点ベースプレート（明るい円盤）
-            let plateR = s * 0.088
+            let plateR = s * 0.115
             let plateRect = CGRect(x: pivot.x - plateR, y: pivot.y - plateR,
                                    width: plateR * 2, height: plateR * 2)
             context.fill(Path(ellipseIn: plateRect), with: .color(Color(white: 0.55).opacity(0.35)))
@@ -684,8 +660,8 @@ struct TurntableView: View {
             var housing = context
             housing.translateBy(x: pivot.x, y: pivot.y)
             housing.rotate(by: .radians(armAngle))
-            let housingRect = CGRect(x: -s * 0.055, y: -s * 0.038,
-                                     width: s * 0.11, height: s * 0.076)
+            let housingRect = CGRect(x: -s * 0.075, y: -s * 0.045,
+                                     width: s * 0.15, height: s * 0.09)
             housing.fill(Path(roundedRect: housingRect, cornerRadius: 6),
                          with: .color(Color(white: 0.08)))
             // 支点ベース
