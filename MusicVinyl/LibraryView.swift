@@ -305,11 +305,18 @@ struct LibraryView: View {
     /// 中央(t=0)ではジャケット面が真横になり背表紙だけ読める。
     /// 上(t<0)では下面、下(t>0)では上面が見える。
     private func shelfItem(_ item: LibraryItem, width: CGFloat, t: Double) -> some View {
-        ZStack {
+        // 背表紙の幅と位置を、表紙の手前端の投影に合わせる。
+        // 端へ行くほど手前端は大きく・中心から離れるので、tから計算する。
+        let faceSize = width * 0.90
+        let tilt = abs(t) * 27 * Double.pi / 180
+        let spineWidth = faceSize * (1 + 0.35 * sin(tilt))
+        let spineOffset = (t < 0 ? -1 : 1) * (faceSize / 2 * sin(tilt) + 6)
+        return ZStack {
             // ジャケット面
             jacketImage(item)
                 .frame(width: width * 0.90, height: width * 0.90)
                 .rotationEffect(.degrees(t < 0 ? 90 : -90))
+                .scaleEffect(x: t < 0 ? 1 : -1, y: 1)
                 .overlay(
                     LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
                                    startPoint: .top, endPoint: .bottom)
@@ -325,7 +332,7 @@ struct LibraryView: View {
             // 背表紙（ジャケット面と直角の面）
             ZStack {
                 jacketImage(item)
-                    .frame(width: width, height: 22)
+                    .frame(width: spineWidth, height: 22)
                     .clipped()
                     .blur(radius: 7)
                     .saturation(1.25)
@@ -345,11 +352,11 @@ struct LibraryView: View {
                 .padding(.horizontal, 14)
                 .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
             }
-            .frame(width: width, height: 22)
+            .frame(width: spineWidth, height: 22)
             .clipped()
             .rotation3DEffect(.degrees(-t * 27), axis: (x: 1, y: 0, z: 0),
                               anchor: .center, perspective: 0.45)
-            .offset(y: t * 38)
+            .offset(y: spineOffset)
             .zIndex(2)
         }
         .frame(width: width, height: 118)
