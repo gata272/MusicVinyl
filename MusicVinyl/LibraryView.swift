@@ -281,12 +281,13 @@ struct LibraryView: View {
                             .scrollTransition(.interactive) { content, phase in
                                 content
                                     .rotation3DEffect(
-                                        .degrees(phase.value * -58),
+                                        .degrees(phase.value * 62),
                                         axis: (x: 1, y: 0, z: 0),
-                                        perspective: 0.5
+                                        perspective: 0.55
                                     )
-                                    .scaleEffect(1 - abs(phase.value) * 0.06)
-                                    .opacity(1 - abs(phase.value) * 0.30)
+                                    .offset(y: -phase.value * 20)
+                                    .scaleEffect(1 - abs(phase.value) * 0.05)
+                                    .opacity(1 - abs(phase.value) * 0.25)
                             }
                     }
                 }
@@ -304,7 +305,9 @@ struct LibraryView: View {
                 jacketImage(item)
                     .frame(width: width, height: 19)
                     .clipped()
-                    .overlay(Color.black.opacity(0.38))
+                    .blur(radius: 7)
+                    .saturation(1.25)
+                    .overlay(Color.black.opacity(0.30))
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(item.name)
@@ -329,14 +332,28 @@ struct LibraryView: View {
             jacketImage(item)
                 .frame(width: width, height: width)
                 .overlay(
-                    LinearGradient(colors: [.white.opacity(0.13), .clear, .black.opacity(0.38)],
+                    LinearGradient(colors: [.white.opacity(0.20), .clear, .black.opacity(0.45)],
                                    startPoint: .top, endPoint: .bottom)
                 )
+                .overlay(
+                    // 光沢の帯
+                    LinearGradient(colors: [.clear, .white.opacity(0.16), .clear],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                )
+                .overlay(alignment: .top) {
+                    Rectangle().fill(.white.opacity(0.35)).frame(height: 1)
+                }
                 .rotation3DEffect(.degrees(-68), axis: (x: 1, y: 0, z: 0),
                                   anchor: .top, perspective: 0.45)
                 .frame(width: width, height: width * 0.17, alignment: .top)
                 .clipped()
-                .shadow(color: .black.opacity(0.65), radius: 14, y: 10)
+                .overlay(alignment: .bottom) {
+                    // 板の厚み（手前の縁）
+                    LinearGradient(colors: [Color(white: 0.92), Color(white: 0.55)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(width: width * 0.80, height: 5)
+                        .shadow(color: .black.opacity(0.7), radius: 12, y: 9)
+                }
         }
         .contentShape(Rectangle())
     }
