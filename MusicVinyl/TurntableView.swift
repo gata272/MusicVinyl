@@ -161,6 +161,18 @@ struct TurntableView: View {
 
 
             Circle()
+                .fill(AngularGradient(stops: [
+                    .init(color: .clear, location: 0.00),
+                    .init(color: .white.opacity(0.14), location: 0.10),
+                    .init(color: .clear, location: 0.22),
+                    .init(color: .clear, location: 0.50),
+                    .init(color: .white.opacity(0.10), location: 0.60),
+                    .init(color: .clear, location: 0.72),
+                    .init(color: .clear, location: 1.00)], center: .center))
+                .frame(width: diameter, height: diameter)
+                .blendMode(.screen)
+                .allowsHitTesting(false)
+            Circle()
                 .strokeBorder(.black.opacity(0.7), lineWidth: 1.5)
                 .frame(width: diameter, height: diameter)
                 .allowsHitTesting(false)
@@ -390,7 +402,7 @@ struct TurntableView: View {
         if style == .whiteMarble {
             return .black.opacity(isBand ? 0.10 : (index % 2 == 0 ? 0.05 : 0.025))
         }
-        return .white.opacity(isBand ? 0.10 : (index % 2 == 0 ? 0.035 : 0.018))
+        return .white.opacity(isBand ? 0.035 : (index % 2 == 0 ? 0.035 : 0.018))
     }
 
     private func label(diameter: CGFloat) -> some View {
@@ -399,7 +411,7 @@ struct TurntableView: View {
             switch style {
             case .black, .marble, .whiteMarble:
                 // ジャケットの円＋白リング＋円弧文字
-                Circle().fill(.white)
+                Circle().fill(tintColor(brightness: 0.55))
                     .frame(width: labelDiameter, height: labelDiameter)
                 if let artwork {
                     Image(uiImage: artwork)
@@ -433,7 +445,7 @@ struct TurntableView: View {
                     )
                     .frame(width: labelDiameter, height: labelDiameter)
                 Circle()
-                    .strokeBorder(.white.opacity(0.35), lineWidth: 1)
+                    .strokeBorder(.black.opacity(0.25), lineWidth: 1)
                     .frame(width: labelDiameter * 0.92, height: labelDiameter * 0.92)
                 labelText(color: labelTextColor, labelDiameter: labelDiameter)
             }
@@ -626,6 +638,14 @@ struct TurntableView: View {
             context.stroke(highlightPath, with: .color(.white.opacity(0.55)),
                            style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
 
+            // ヘッドシェル手前の黒いカラー
+            let collarStart = CGPoint(x: needle.x - cos(armAngle) * s * 0.055,
+                                      y: needle.y - sin(armAngle) * s * 0.055)
+            var collarPath = Path()
+            collarPath.move(to: collarStart)
+            collarPath.addLine(to: needle)
+            context.stroke(collarPath, with: .color(Color(white: 0.06)),
+                           style: StrokeStyle(lineWidth: 11, lineCap: .round))
             // ヘッドシェル（黒い角丸長方形、少し角度をつける）
             let shellAngle = armAngle + 0.38
             var shell = context
@@ -664,6 +684,11 @@ struct TurntableView: View {
                                      width: s * 0.15, height: s * 0.09)
             housing.fill(Path(roundedRect: housingRect, cornerRadius: 6),
                          with: .color(Color(white: 0.08)))
+            // 支点上の円柱
+            let cylRect = CGRect(x: pivot.x - s * 0.045, y: pivot.y - s * 0.085,
+                                 width: s * 0.09, height: s * 0.045)
+            context.fill(Path(roundedRect: cylRect, cornerRadius: 4),
+                         with: .color(Color(white: 0.07)))
             // 支点ベース
             let baseR = s * 0.040
             let baseRect = CGRect(x: pivot.x - baseR, y: pivot.y - baseR,
