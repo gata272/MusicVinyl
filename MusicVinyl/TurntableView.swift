@@ -53,7 +53,7 @@ struct TurntableView: View {
     private let centerRatio = CGPoint(x: 0.45, y: 0.52)
     private let radiusRatio: CGFloat = 0.42
     private let pivotRatio = CGPoint(x: 0.90, y: 0.10)
-    private let armLengthRatio: CGFloat = 0.46
+    private let armLengthRatio: CGFloat = 0.62
 
     var body: some View {
         GeometryReader { geo in
@@ -613,9 +613,9 @@ struct TurntableView: View {
             armPath.move(to: pivot)
             armPath.addLine(to: needle)
             context.stroke(armPath, with: .color(Color(white: 0.42)),
-                           style: StrokeStyle(lineWidth: s * 0.021, lineCap: .round))
+                           style: StrokeStyle(lineWidth: s * 0.014, lineCap: .round))
             context.stroke(armPath, with: .color(Color(white: 0.86)),
-                           style: StrokeStyle(lineWidth: s * 0.016, lineCap: .round))
+                           style: StrokeStyle(lineWidth: s * 0.010, lineCap: .round))
             var highlightPath = Path()
             highlightPath.move(to: CGPoint(x: pivot.x - 1, y: pivot.y - 1))
             highlightPath.addLine(to: CGPoint(x: needle.x - 1, y: needle.y - 1))
@@ -631,15 +631,15 @@ struct TurntableView: View {
                 collar.move(to: from)
                 collar.addLine(to: to)
                 context.stroke(collar, with: .color(Color(white: 0.05)),
-                               style: StrokeStyle(lineWidth: s * 0.030, lineCap: .butt))
+                               style: StrokeStyle(lineWidth: s * 0.024, lineCap: .butt))
             }
 
             // 黒ヘッドシェル（斜め）＋フィンガーリフト
             var shell = context
             shell.translateBy(x: needle.x, y: needle.y)
             shell.rotate(by: .radians(armAngle + 0.62))
-            let shellRect = CGRect(x: -s * 0.095, y: -s * 0.030,
-                                   width: s * 0.135, height: s * 0.060)
+            let shellRect = CGRect(x: -s * 0.115, y: -s * 0.028,
+                                   width: s * 0.135, height: s * 0.056)
             shell.fill(Path(roundedRect: shellRect, cornerRadius: 5),
                        with: .color(Color(white: 0.05)))
             // フィンガーリフトは参考画像どおり、シェルの下端から右側へ出す
@@ -653,11 +653,11 @@ struct TurntableView: View {
             var housing = context
             housing.translateBy(x: pivot.x, y: pivot.y)
             housing.rotate(by: .radians(armAngle - .pi / 2))
-            let housingRect = CGRect(x: -s * 0.085, y: -s * 0.038,
-                                     width: s * 0.155, height: s * 0.076)
+            let housingRect = CGRect(x: -s * 0.115, y: -s * 0.038,
+                                     width: s * 0.160, height: s * 0.076)
             housing.fill(Path(roundedRect: housingRect, cornerRadius: 4),
                          with: .color(Color(white: 0.05)))
-            let cylRect = CGRect(x: -s * 0.075, y: -s * 0.075,
+            let cylRect = CGRect(x: -s * 0.105, y: -s * 0.078,
                                  width: s * 0.075, height: s * 0.040)
             housing.fill(Path(roundedRect: cylRect, cornerRadius: 3),
                          with: .color(Color(white: 0.04)))
