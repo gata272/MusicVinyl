@@ -4,8 +4,9 @@ import SwiftUI
 /// 上部に アルバム/リスト 切替、並び替え、検索。
 struct LibraryView: View {
     @ObservedObject var spotify: SpotifyClient
-    /// タップした項目と、その実測フレーム（全体座標）、棚表示かどうか
-    var onSelect: (LibraryItem, CGRect, Bool) -> Void
+    /// タップした項目と、その実測フレーム（全体座標）、棚表示かどうか、
+    /// 棚での姿勢を決める中心からの距離 t（-1上〜+1下。グリッドでは0）
+    var onSelect: (LibraryItem, CGRect, Bool, Double) -> Void
     var onOpenSettings: () -> Void
     /// 抜き出し中の項目キー。主役の元位置は空ける
     var pulledKey: String? = nil
@@ -269,13 +270,13 @@ struct LibraryView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 2)], spacing: 2) {
                 ForEach(list) { item in
-                    PullSource { frame in onSelect(item, frame, false) } content: {
+                    PullSource { frame in onSelect(item, frame, false, 0) } content: {
                         jacketImage(item)
                             .aspectRatio(1, contentMode: .fit)
                     }
                     .opacity(cellOpacity(item))
                     .animation(.easeOut(duration: 0.25), value: fadeOthers)
-                    .animation(.easeOut(duration: 0.25), value: pulledKey)
+                    .animation(nil, value: pulledKey)
                 }
             }
             .padding(.bottom, 96) // ミニプレイヤー分
@@ -305,14 +306,14 @@ struct LibraryView: View {
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
-                        PullSource { frame in onSelect(item, frame, true) } content: {
+                        PullSource { frame in onSelect(item, frame, true, t) } content: {
                             ShelfTilt(t: t) {
                                 shelfItem(item, width: width, t: t)
                             }
                         }
                         .opacity(cellOpacity(item))
                         .animation(.easeOut(duration: 0.25), value: fadeOthers)
-                        .animation(.easeOut(duration: 0.25), value: pulledKey)
+                        .animation(nil, value: pulledKey)
                         .zIndex(item.pullKey == pulledKey ? 1000 : -abs(t) * 100) // 中央にあるものほど前面
                     }
                 }
@@ -404,12 +405,12 @@ struct LibraryView: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .bottom, spacing: -size * 0.66) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                    PullSource { frame in onSelect(item, frame, true) } content: {
+                    PullSource { frame in onSelect(item, frame, true, 0) } content: {
                         shelfSpineItem(item, size: size)
                     }
                     .opacity(cellOpacity(item))
                     .animation(.easeOut(duration: 0.25), value: fadeOthers)
-                    .animation(.easeOut(duration: 0.25), value: pulledKey)
+                    .animation(nil, value: pulledKey)
                     .zIndex(Double(list.count - index))
                 }
             }
