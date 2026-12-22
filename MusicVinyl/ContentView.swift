@@ -96,6 +96,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             engine.start()
             spotify.startPolling()
+            Task { await spotify.retryPendingPlay() }
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(
