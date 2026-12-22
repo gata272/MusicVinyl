@@ -46,10 +46,13 @@ struct ContentView: View {
     /// 飛んでいるジャケットの状態。nil のときは通常遷移。
     struct PullFlight {
         var item: LibraryItem
-        var frame: CGRect // 全体座標
+        var frame: CGRect // 全体座標（常に正方形。寝ている時は回転で潰れて見える）
         var cornerRadius: CGFloat
         var shadowRadius: CGFloat
-        var rotation: Double
+        var rotation: Double // 平面内のわずかな傾き
+        var tiltX: Double // X軸回転。棚では寝た状態(-82°)から正面(0°)へ回る
+        var tiltY: Double // Y軸回転。グリッドでの向き合わせ用
+        var isShelf: Bool
     }
     @State private var pull: PullFlight?
     @State private var pullDim: Double = 0
@@ -127,28 +130,68 @@ struct ContentView: View {
                     ))
                 }
 
-                // 棚から抜き出されて飛ぶジャケット（主役）
+                // 棚から抜き出されて飛ぶジャケット（主役）。
+                // 厚み（背表紙の面）を持たせ、寝た状態から回転して正面を向く。
                 if let pull {
                     let origin = geo.frame(in: .global).origin
-                    AsyncImage(url: pull.item.imageURL) { phase in
-                        switch phase {
-                        case .success(let image):
-                            image.resizable().scaledToFill()
-                        default:
-                            ZStack {
-                                Color(white: 0.2)
-                                Image(systemName: "opticaldisc")
-                                    .foregroundStyle(.white.opacity(0.4))
+                    let side = pull.frame.width
+                    // 背表紙の見える高さは傾きで決まる。正面ではほぼ消える
+                    let spineH = max(2, 16 * abs(sin(pull.tiltX * .pi / 180)))
+                    let faceHalf = side / 2 * abs(cos(pull.tiltX * .pi / 180))
+                    ZStack {
+                        // 背表紙（厚みの面）。回転中も下辺に見える
+                        ZStack {
+                            LinearGradient(colors: [Color(white: 0.32), Color(white: 0.10)],
+                                           startPoint: .top, endPoint: .bottom)
+                            if spineH > 7 {
+                                Text(pull.item.name)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .lineLimit(1)
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .padding(.horizontal, 14)
                             }
                         }
+                        .frame(width: side * 1.02, height: spineH)
+                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
+                        )
+                        .offset(y: faceHalf + spineH / 2 - 1)
+                        .zIndex(1)
+
+                        // ジャケット面
+                        AsyncImage(url: pull.item.imageURL) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image.resizable().scaledToFill()
+                            default:
+                                ZStack {
+                                    Color(white: 0.2)
+                                    Image(systemName: "opticaldisc")
+                                        .foregroundStyle(.white.opacity(0.4))
+                                }
+                            }
+                        }
+                        .frame(width: side, height: side)
+                        .clipped()
+                        .overlay(
+                            LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
+                                           startPoint: .topLeading, endPoint: .center)
+                        )
+                        // 寝ている間は面が暗く、正面を向くにつれて明るくなる
+                        .overlay(Color.black.opacity(0.38 * abs(sin(pull.tiltX * .pi / 180))))
+                        .clipShape(RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous)
+                                .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+                        )
+                        .rotation3DEffect(.degrees(pull.tiltX), axis: (x: 1, y: 0, z: 0),
+                                          anchor: .center, perspective: 0.35)
+                        .rotation3DEffect(.degrees(pull.tiltY), axis: (x: 0, y: 1, z: 0),
+                                          anchor: .center, perspective: 0.35)
                     }
-                    .frame(width: pull.frame.width, height: pull.frame.height)
-                    .clipped()
-                    .overlay(
-                        LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
-                                       startPoint: .topLeading, endPoint: .center)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous))
+                    .frame(width: side, height: side)
                     .shadow(color: .black.opacity(0.55), radius: pull.shadowRadius,
                             y: pull.shadowRadius * 0.55)
                     .rotationEffect(.degrees(pull.rotation))
@@ -672,12 +715,17 @@ struct ContentView: View {
 
     // MARK: - 棚から抜き出す / 収める
 
-    /// 抜き出し開始の形。棚では背表紙の帯、グリッドではセルの正方形。
+    /// 抜き出し開始の形。常に正方形で、棚では回転で寝て背表紙だけ見える。
     private func pullStartFrame(source: CGRect, isShelf: Bool) -> CGRect {
         guard isShelf else { return source }
-        let height: CGFloat = 20
-        return CGRect(x: source.minX, y: source.midY - height / 2,
-                      width: source.width, height: height)
+        let side = source.width * 0.90
+        return CGRect(x: source.midX - side / 2, y: source.midY - side / 2,
+                      width: side, height: side)
+    }
+
+    /// 開始時の寝具合。棚ではほぼ真横、グリッドではわずかな傾き。
+    private func pullStartTilt(isShelf: Bool) -> (x: Double, y: Double) {
+        isShelf ? (-82, 0) : (-14, 10)
     }
 
     /// 手前に浮き出した中間の形。少し大きく、少し上へ、わずかに傾く。
@@ -703,34 +751,42 @@ struct ContentView: View {
         pullSource = (item, sourceFrame, isShelf)
         selectedItem = item
         detailJacketHidden = true
+        let startTilt = pullStartTilt(isShelf: isShelf)
         pull = PullFlight(item: item,
                           frame: pullStartFrame(source: sourceFrame, isShelf: isShelf),
-                          cornerRadius: 2, shadowRadius: 8, rotation: 0)
-        // 第1段階: 手前に浮き出る。周囲は沈み、背景は暗くなる
-        withAnimation(.easeOut(duration: 0.20)) {
+                          cornerRadius: 2, shadowRadius: 8, rotation: 0,
+                          tiltX: startTilt.x, tiltY: startTilt.y, isShelf: isShelf)
+        // 抜く・回す・移るは順番待ちにせず時間窓を重ねる（参考: Interaction Library）。
+        // 第1窓（0〜0.30秒）: 棚から手前へ抜けながら回転も始める。
+        // 周囲は沈み、隣は隙間に倒れ、背景は暗くなる
+        withAnimation(.easeOut(duration: 0.30)) {
             pulledKey = item.pullKey
             pullDim = 0.32
             pull?.frame = pullLiftedFrame(source: sourceFrame, isShelf: isShelf)
             pull?.cornerRadius = 6
-            pull?.shadowRadius = 30
+            pull?.shadowRadius = 34
             pull?.rotation = -2
+            pull?.tiltX = isShelf ? -52 : -6
+            pull?.tiltY = isShelf ? 0 : 4
         }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 170_000_000)
+            // 第2窓（0.18秒〜）: 回転を正面まで続けながら詳細位置へ移る
+            try? await Task.sleep(nanoseconds: 180_000_000)
             guard generation == pullGeneration, pull != nil else { return }
-            // 第2段階: 詳細画面のジャケット位置へ連続して移る
             var target = detailJacketBox.frame
             if target == .zero {
                 target = pullLiftedFrame(source: sourceFrame, isShelf: isShelf)
             }
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) {
+            withAnimation(.spring(response: 0.50, dampingFraction: 0.90)) {
                 pull?.frame = target
                 pull?.rotation = 0
+                pull?.tiltX = 0
+                pull?.tiltY = 0
                 pull?.shadowRadius = 26
                 pullDim = 0
                 screen = .detail
             }
-            try? await Task.sleep(nanoseconds: 460_000_000)
+            try? await Task.sleep(nanoseconds: 560_000_000)
             guard generation == pullGeneration else { return }
             // 同じ位置・同じ大きさで詳細側のジャケットに受け渡す
             detailJacketHidden = false
@@ -753,24 +809,30 @@ struct ContentView: View {
         detailJacketHidden = true
         pull = PullFlight(item: source.item,
                           frame: detailJacketBox.frame,
-                          cornerRadius: 6, shadowRadius: 26, rotation: 0)
-        // 戻りは入りより速く。まず浮き上がってから棚へ収まる
-        withAnimation(.easeOut(duration: 0.16)) {
+                          cornerRadius: 6, shadowRadius: 26, rotation: 0,
+                          tiltX: 0, tiltY: 0, isShelf: source.isShelf)
+        // 戻りは入りより速く。浮き上がりながら寝る向きへ回し始める
+        withAnimation(.easeOut(duration: 0.20)) {
             pull?.frame = pullLiftedFrame(source: source.frame, isShelf: source.isShelf)
-            pull?.shadowRadius = 30
+            pull?.shadowRadius = 34
             pull?.rotation = -2
+            pull?.tiltX = source.isShelf ? -52 : -6
+            pull?.tiltY = source.isShelf ? 0 : 4
         }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 140_000_000)
+            try? await Task.sleep(nanoseconds: 120_000_000)
             guard generation == pullGeneration, pull != nil else { return }
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.95)) {
+            let startTilt = pullStartTilt(isShelf: source.isShelf)
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.95)) {
                 pull?.frame = pullStartFrame(source: source.frame, isShelf: source.isShelf)
                 pull?.cornerRadius = 2
                 pull?.shadowRadius = 8
                 pull?.rotation = 0
+                pull?.tiltX = startTilt.x
+                pull?.tiltY = startTilt.y
                 screen = .library
             }
-            try? await Task.sleep(nanoseconds: 360_000_000)
+            try? await Task.sleep(nanoseconds: 380_000_000)
             guard generation == pullGeneration else { return }
             pull = nil
             detailJacketHidden = false
