@@ -629,35 +629,16 @@ struct TurntableView: View {
             let q = CGPoint(x: -h.y, y: h.x)
             let shellTransform = CGAffineTransform(
                 a: q.x, b: q.y, c: h.x, d: h.y, tx: needle.x, ty: needle.y)
-            // シェルは細く先細りに（後端幅0.046s → 前端幅0.036s。
-            // 針先座標は従来どおり前端から0.020s手前）
-            let shellBackY = -s * 0.088
+            // シェルは参照どおり素朴な角丸長方形（先細りなし。
+            // 幅0.060s=管0.020sの約3倍、長さ0.115s。
+            // 針先として計算する座標は従来どおり前端から0.020s手前）
+            let shellBackY = -s * 0.095
             let shellFrontY = s * 0.020
-            let shellBackHalf = s * 0.023
-            let shellFrontHalf = s * 0.018
-            let shellCorner = s * 0.006
-            var shell = Path()
-            shell.move(to: CGPoint(x: -shellBackHalf + shellCorner, y: shellBackY))
-            shell.addLine(to: CGPoint(x: shellBackHalf - shellCorner, y: shellBackY))
-            shell.addQuadCurve(
-                to: CGPoint(x: shellBackHalf - (shellBackHalf - shellFrontHalf) * 0.12,
-                            y: shellBackY + shellCorner),
-                control: CGPoint(x: shellBackHalf, y: shellBackY))
-            shell.addLine(to: CGPoint(x: shellFrontHalf, y: shellFrontY - shellCorner))
-            shell.addQuadCurve(
-                to: CGPoint(x: shellFrontHalf - shellCorner, y: shellFrontY),
-                control: CGPoint(x: shellFrontHalf, y: shellFrontY))
-            shell.addLine(to: CGPoint(x: -shellFrontHalf + shellCorner, y: shellFrontY))
-            shell.addQuadCurve(
-                to: CGPoint(x: -shellFrontHalf, y: shellFrontY - shellCorner),
-                control: CGPoint(x: -shellFrontHalf, y: shellFrontY))
-            shell.addLine(to: CGPoint(
-                x: -shellBackHalf + (shellBackHalf - shellFrontHalf) * 0.12,
-                y: shellBackY + shellCorner))
-            shell.addQuadCurve(
-                to: CGPoint(x: -shellBackHalf + shellCorner, y: shellBackY),
-                control: CGPoint(x: -shellBackHalf, y: shellBackY))
-            shell.closeSubpath()
+            let shellHalf = s * 0.030
+            let shell = Path(roundedRect: CGRect(
+                x: -shellHalf, y: shellBackY,
+                width: shellHalf * 2, height: shellFrontY - shellBackY),
+                cornerRadius: s * 0.006)
             let shellPath = shell.applying(shellTransform)
 
             // 背景に溶ける薄い楕円プレート（参照画像どおり）
@@ -706,8 +687,13 @@ struct TurntableView: View {
                                    a1: s * 0.068, b1: s * 0.013,
                                    radius: s * 0.004),
                          with: .color(black))
-            context.fill(localRect(a0: armLengthPt - s * 0.085, b0: -s * 0.011,
-                                   a1: armLengthPt - s * 0.045, b1: s * 0.011,
+            // シェル側カラーは2段（細い段＋太い段、参照どおり）
+            context.fill(localRect(a0: armLengthPt - s * 0.105, b0: -s * 0.009,
+                                   a1: armLengthPt - s * 0.078, b1: s * 0.009,
+                                   radius: s * 0.003),
+                         with: .color(black))
+            context.fill(localRect(a0: armLengthPt - s * 0.082, b0: -s * 0.013,
+                                   a1: armLengthPt - s * 0.042, b1: s * 0.013,
                                    radius: s * 0.004),
                          with: .color(black))
 
@@ -729,10 +715,10 @@ struct TurntableView: View {
 
             // ヘッドシェル: 黒い長方形だけ（装飾なし）＋小さなフィンガーリフト
             context.fill(shellPath, with: .color(black))
-            let liftBase = CGPoint(x: needle.x + h.x * s * (-0.088 + 0.108 * 0.80)
-                                        - q.x * s * 0.016,
-                                   y: needle.y + h.y * s * (-0.088 + 0.108 * 0.80)
-                                        - q.y * s * 0.016)
+            let liftBase = CGPoint(x: needle.x + h.x * s * (-0.095 + 0.115 * 0.80)
+                                        - q.x * s * 0.024,
+                                   y: needle.y + h.y * s * (-0.095 + 0.115 * 0.80)
+                                        - q.y * s * 0.024)
             let liftTip = CGPoint(x: liftBase.x - q.x * s * 0.028 + h.x * s * 0.004,
                                   y: liftBase.y - q.y * s * 0.028 + h.y * s * 0.004)
             var fingerLift = Path()
@@ -740,13 +726,6 @@ struct TurntableView: View {
             fingerLift.addLine(to: liftTip)
             context.stroke(fingerLift, with: .color(black),
                            style: StrokeStyle(lineWidth: s * 0.005, lineCap: .round))
-            // 針先（位置が分かる程度に小さく）
-            let stylusR = s * 0.0025
-            context.fill(Path(ellipseIn: CGRect(x: needle.x - stylusR,
-                                                y: needle.y - stylusR,
-                                                width: stylusR * 2,
-                                                height: stylusR * 2)),
-                         with: .color(Color(white: 0.94)))
         }
         .frame(width: s, height: s)
     }
