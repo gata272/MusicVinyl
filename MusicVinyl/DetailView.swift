@@ -80,6 +80,7 @@ struct DetailView: View {
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
         }
+        .buttonStyle(PressableStyle())
     }
 
     private func jacket(size: CGFloat) -> some View {
@@ -155,6 +156,7 @@ struct DetailView: View {
                     .overlay(Capsule().strokeBorder(fg.opacity(0.55), lineWidth: 1.2))
             }
         }
+        .buttonStyle(PressableStyle(scale: 0.97))
     }
 
     private var trackList: some View {
@@ -223,7 +225,7 @@ struct DetailView: View {
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.99))
     }
 
     private func durationText(_ ms: Int) -> String {
@@ -237,7 +239,7 @@ struct DetailView: View {
               let image = UIImage(data: data),
               let c = image.averageColor() else { return }
         let luminance = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
-        withAnimation(.easeInOut(duration: 0.6)) {
+        withAnimation(.easeOut(duration: 0.7)) {
             isLight = luminance > 0.62
             background = isLight
                 ? Color(red: Double(min(1, c.r * 1.06)), green: Double(min(1, c.g * 1.06)), blue: Double(min(1, c.b * 1.06)))
@@ -307,6 +309,9 @@ struct QueueView: View {
                         }
                     }
                 }
+                .buttonStyle(PressableStyle())
+                .animation(Motion.small, value: spotify.shuffleOn)
+                .animation(Motion.small, value: spotify.repeatMode)
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
 
