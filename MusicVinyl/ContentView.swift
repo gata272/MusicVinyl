@@ -29,12 +29,36 @@ struct ContentView: View {
     }
 
     private func go(to next: Screen) {
+        // 抜き出し遷移を通らない画面移動では、棚の沈み込みを残さない
+        if pull == nil {
+            pulledKey = nil
+            detailJacketHidden = false
+            if next != .detail { pullSource = nil }
+        }
         let anim = depth(next) > depth(screen) ? Motion.screenIn : Motion.screenOut
         withAnimation(anim) { screen = next }
     }
     @State private var screen: Screen = .player
     @State private var queueReturn: Screen = .player
     @State private var selectedItem: LibraryItem?
+
+    // MARK: - 棚から抜き出す遷移
+    /// 飛んでいるジャケットの状態。nil のときは通常遷移。
+    struct PullFlight {
+        var item: LibraryItem
+        var frame: CGRect // 全体座標
+        var cornerRadius: CGFloat
+        var shadowRadius: CGFloat
+        var rotation: Double
+    }
+    @State private var pull: PullFlight?
+    @State private var pullDim: Double = 0
+    @State private var pulledKey: String?
+    @State private var detailJacketHidden = false
+    @State private var pullGeneration = 0
+    /// 戻る時に収まる元の位置
+    @State private var pullSource: (item: LibraryItem, frame: CGRect, isShelf: Bool)?
+    @State private var detailJacketBox = FrameBox()
 
     private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .auto }
 
@@ -50,25 +74,31 @@ struct ContentView: View {
                     .scaleEffect(screen == .player ? 1 : 0.985)
                     .allowsHitTesting(screen == .player)
 
-                LibraryView(spotify: spotify, onSelect: { item in
-                    selectedItem = item
-                    go(to: .detail)
-                }, onOpenSettings: { showSettings = true })
+                LibraryView(spotify: spotify, onSelect: { item, frame, isShelf in
+                    pullOut(item: item, sourceFrame: frame, isShelf: isShelf)
+                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .library ? 1 : 0)
-                .offset(y: screen == .library ? 0 : 14)
+                .offset(y: screen == .library || pull != nil ? 0 : 14)
                 .allowsHitTesting(screen == .library)
 
+                // 抜き出し中、棚の背景を静かに暗くする
+                Color.black
+                    .opacity(pullDim)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .allowsHitTesting(false)
+
                 if let selectedItem {
-                    DetailView(spotify: spotify, item: selectedItem) {
-                        go(to: .library)
-                    }
+                    DetailView(spotify: spotify, item: selectedItem, onBack: {
+                        returnToShelf()
+                    }, hideJacket: detailJacketHidden, jacketBox: detailJacketBox)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                     .opacity(screen == .detail ? 1 : 0)
-                    .scaleEffect(screen == .detail ? 1 : 0.96)
-                    .offset(y: screen == .detail ? 0 : 18)
+                    // 抜き出し中は変形を止め、ジャケット位置を実測どおりに保つ
+                    .scaleEffect(screen == .detail || pull != nil ? 1 : 0.96)
+                    .offset(y: screen == .detail || pull != nil ? 0 : 18)
                     .allowsHitTesting(screen == .detail)
                 }
 
@@ -95,6 +125,37 @@ struct ContentView: View {
                         removal: .move(edge: .bottom).combined(with: .opacity)
                             .animation(Motion.screenOut)
                     ))
+                }
+
+                // 棚から抜き出されて飛ぶジャケット（主役）
+                if let pull {
+                    let origin = geo.frame(in: .global).origin
+                    AsyncImage(url: pull.item.imageURL) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFill()
+                        default:
+                            ZStack {
+                                Color(white: 0.2)
+                                Image(systemName: "opticaldisc")
+                                    .foregroundStyle(.white.opacity(0.4))
+                            }
+                        }
+                    }
+                    .frame(width: pull.frame.width, height: pull.frame.height)
+                    .clipped()
+                    .overlay(
+                        LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
+                                       startPoint: .topLeading, endPoint: .center)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous))
+                    .shadow(color: .black.opacity(0.55), radius: pull.shadowRadius,
+                            y: pull.shadowRadius * 0.55)
+                    .rotationEffect(.degrees(pull.rotation))
+                    .position(x: pull.frame.midX - origin.x,
+                              y: pull.frame.midY - origin.y)
+                    .allowsHitTesting(false)
+                    .zIndex(10)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -499,6 +560,9 @@ struct ContentView: View {
                 Button {
                     Task {
                         if let item = await spotify.fetchAlbumItem(id: albumID) {
+                            pullSource = nil
+                            pulledKey = nil
+                            detailJacketHidden = false
                             selectedItem = item
                             go(to: .detail)
                         }
@@ -604,6 +668,114 @@ struct ContentView: View {
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
         .padding(.top, 10)
+    }
+
+    // MARK: - 棚から抜き出す / 収める
+
+    /// 抜き出し開始の形。棚では背表紙の帯、グリッドではセルの正方形。
+    private func pullStartFrame(source: CGRect, isShelf: Bool) -> CGRect {
+        guard isShelf else { return source }
+        let height: CGFloat = 20
+        return CGRect(x: source.minX, y: source.midY - height / 2,
+                      width: source.width, height: height)
+    }
+
+    /// 手前に浮き出した中間の形。少し大きく、少し上へ、わずかに傾く。
+    private func pullLiftedFrame(source: CGRect, isShelf: Bool) -> CGRect {
+        let side = isShelf ? min(source.width * 0.72, 220) : source.width * 1.3
+        return CGRect(x: source.midX - side / 2,
+                      y: source.midY - side / 2 - 16,
+                      width: side, height: side)
+    }
+
+    private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool) {
+        guard pull == nil, sourceFrame != .zero else {
+            // フレームが取れない場合は通常遷移に落とす
+            if pull == nil {
+                selectedItem = item
+                go(to: .detail)
+            }
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        pullGeneration += 1
+        let generation = pullGeneration
+        pullSource = (item, sourceFrame, isShelf)
+        selectedItem = item
+        detailJacketHidden = true
+        pull = PullFlight(item: item,
+                          frame: pullStartFrame(source: sourceFrame, isShelf: isShelf),
+                          cornerRadius: 2, shadowRadius: 8, rotation: 0)
+        // 第1段階: 手前に浮き出る。周囲は沈み、背景は暗くなる
+        withAnimation(.easeOut(duration: 0.20)) {
+            pulledKey = item.pullKey
+            pullDim = 0.32
+            pull?.frame = pullLiftedFrame(source: sourceFrame, isShelf: isShelf)
+            pull?.cornerRadius = 6
+            pull?.shadowRadius = 30
+            pull?.rotation = -2
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 170_000_000)
+            guard generation == pullGeneration, pull != nil else { return }
+            // 第2段階: 詳細画面のジャケット位置へ連続して移る
+            var target = detailJacketBox.frame
+            if target == .zero {
+                target = pullLiftedFrame(source: sourceFrame, isShelf: isShelf)
+            }
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.92)) {
+                pull?.frame = target
+                pull?.rotation = 0
+                pull?.shadowRadius = 26
+                pullDim = 0
+                screen = .detail
+            }
+            try? await Task.sleep(nanoseconds: 460_000_000)
+            guard generation == pullGeneration else { return }
+            // 同じ位置・同じ大きさで詳細側のジャケットに受け渡す
+            detailJacketHidden = false
+            pull = nil
+        }
+    }
+
+    private func returnToShelf() {
+        guard pull == nil else { return }
+        guard let source = pullSource,
+              let selectedItem, selectedItem.pullKey == source.item.pullKey,
+              detailJacketBox.frame != .zero else {
+            pulledKey = nil
+            detailJacketHidden = false
+            go(to: .library)
+            return
+        }
+        pullGeneration += 1
+        let generation = pullGeneration
+        detailJacketHidden = true
+        pull = PullFlight(item: source.item,
+                          frame: detailJacketBox.frame,
+                          cornerRadius: 6, shadowRadius: 26, rotation: 0)
+        // 戻りは入りより速く。まず浮き上がってから棚へ収まる
+        withAnimation(.easeOut(duration: 0.16)) {
+            pull?.frame = pullLiftedFrame(source: source.frame, isShelf: source.isShelf)
+            pull?.shadowRadius = 30
+            pull?.rotation = -2
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 140_000_000)
+            guard generation == pullGeneration, pull != nil else { return }
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.95)) {
+                pull?.frame = pullStartFrame(source: source.frame, isShelf: source.isShelf)
+                pull?.cornerRadius = 2
+                pull?.shadowRadius = 8
+                pull?.rotation = 0
+                screen = .library
+            }
+            try? await Task.sleep(nanoseconds: 360_000_000)
+            guard generation == pullGeneration else { return }
+            pull = nil
+            detailJacketHidden = false
+            withAnimation(Motion.small) { pulledKey = nil }
+        }
     }
 
     private func togglePlayPause() {
