@@ -31,3 +31,41 @@ struct PressableStyle: ButtonStyle {
                        value: configuration.isPressed)
     }
 }
+
+/// 画面上の実測フレームを保持する箱。書き込みで再描画を起こさない。
+final class FrameBox {
+    var frame: CGRect = .zero
+}
+
+extension LibraryItem {
+    /// アルバム/プレイリストでIDが重なっても区別できるキー
+    var pullKey: String { "\(kind.rawValue):\(id)" }
+}
+
+/// タップされた要素の実測フレーム（全体座標）を渡すラッパー。
+/// 棚から抜き出すアニメーションの開始位置に使う。
+struct PullSource<Content: View>: View {
+    var onTap: (CGRect) -> Void
+    @State private var box = FrameBox()
+    @ViewBuilder var content: Content
+
+    init(onTap: @escaping (CGRect) -> Void, @ViewBuilder content: () -> Content) {
+        self.onTap = onTap
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { box.frame = geo.frame(in: .global) }
+                        .onChange(of: geo.frame(in: .global)) { _, newFrame in
+                            box.frame = newFrame
+                        }
+                }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { onTap(box.frame) }
+    }
+}
