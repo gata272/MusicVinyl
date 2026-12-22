@@ -301,9 +301,11 @@ final class SpotifyClient: ObservableObject {
         await playerCommand(method: "PUT", path: "/me/player/seek?position_ms=\(max(0, positionMs))")
     }
 
-    func playerCommand(method: String, path: String, body: Data? = nil) async {
+    /// 戻り値はHTTPステータスコード（通信失敗・未接続時は0）
+    @discardableResult
+    func playerCommand(method: String, path: String, body: Data? = nil) async -> Int {
         guard isConnected, let token = await validAccessToken(),
-              let url = URL(string: "https://api.spotify.com/v1" + path) else { return }
+              let url = URL(string: "https://api.spotify.com/v1" + path) else { return 0 }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -313,7 +315,7 @@ final class SpotifyClient: ObservableObject {
         }
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return }
+            guard let http = response as? HTTPURLResponse else { return 0 }
             switch http.statusCode {
             case 200, 202, 204:
                 try? await Task.sleep(nanoseconds: 700_000_000)
@@ -325,8 +327,10 @@ final class SpotifyClient: ObservableObject {
             default:
                 status = "Spotify操作エラー (\(http.statusCode))"
             }
+            return http.statusCode
         } catch {
             status = "Spotify通信エラー"
+            return 0
         }
     }
 
