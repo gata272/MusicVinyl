@@ -627,8 +627,13 @@ struct TurntableView: View {
             let shellAngle = armAngle + 0.62
             let h = CGPoint(x: cos(shellAngle), y: sin(shellAngle))
             let q = CGPoint(x: -h.y, y: h.x)
+            // シェル全体を管の軸側へ0.016s寄せ、カラーと重ねて
+            // 隙間なくつなげる（針先の計算座標は不変、描画のみ）
+            let shellOrigin = CGPoint(x: needle.x + perp.x * s * 0.016,
+                                      y: needle.y + perp.y * s * 0.016)
             let shellTransform = CGAffineTransform(
-                a: q.x, b: q.y, c: h.x, d: h.y, tx: needle.x, ty: needle.y)
+                a: q.x, b: q.y, c: h.x, d: h.y,
+                tx: shellOrigin.x, ty: shellOrigin.y)
             // シェルは素朴な角丸長方形（先細りなし。
             // 幅0.045s=管0.020sの約2.2倍、長さ0.115s。
             // 管との接点がシェルの後ろ寄りになるよう、シェル全体を
@@ -642,6 +647,19 @@ struct TurntableView: View {
                 width: shellHalf * 2, height: shellFrontY - shellBackY),
                 cornerRadius: s * 0.005)
             let shellPath = shell.applying(shellTransform)
+            // カラー先端とシェル後端をつなぐ楔形の接合部。
+            // シェルが斜めに付くため生じる隙間（切り欠き）を埋め、
+            // 管→カラー→シェルが連続して見えるようにする
+            func shellPoint(_ t: CGFloat, _ lat: CGFloat) -> CGPoint {
+                CGPoint(x: shellOrigin.x + h.x * t + q.x * lat,
+                        y: shellOrigin.y + h.y * t + q.y * lat)
+            }
+            var junction = Path()
+            junction.move(to: pt(armLengthPt - s * 0.036, -s * 0.013))
+            junction.addLine(to: pt(armLengthPt - s * 0.036, s * 0.013))
+            junction.addLine(to: shellPoint(shellBackY, shellHalf))
+            junction.addLine(to: shellPoint(shellBackY, -shellHalf))
+            junction.closeSubpath()
 
             // 背景に溶ける薄い楕円プレート（参照画像どおり）
             let plate = Path(ellipseIn: CGRect(
@@ -669,6 +687,7 @@ struct TurntableView: View {
                                      a1: s * 0.030, b1: s * 0.030,
                                      radius: s * 0.008).applying(shift),
                            with: shadowColor)
+                layer.fill(junction.applying(shift), with: shadowColor)
                 layer.fill(shellPath.applying(shift), with: shadowColor)
             }
 
@@ -695,7 +714,7 @@ struct TurntableView: View {
                                    radius: s * 0.003),
                          with: .color(black))
             context.fill(localRect(a0: armLengthPt - s * 0.082, b0: -s * 0.013,
-                                   a1: armLengthPt - s * 0.042, b1: s * 0.013,
+                                   a1: armLengthPt - s * 0.036, b1: s * 0.013,
                                    radius: s * 0.004),
                          with: .color(black))
 
@@ -715,7 +734,8 @@ struct TurntableView: View {
             context.stroke(housingEdge, with: .color(.white.opacity(0.16)),
                            style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
-            // ヘッドシェル: 黒い長方形だけ（装飾なし、フィンガーリフトなし）
+            // 接合部＋ヘッドシェル: 黒い長方形だけ（装飾なし、フィンガーリフトなし）
+            context.fill(junction, with: .color(black))
             context.fill(shellPath, with: .color(black))
         }
         .frame(width: s, height: s)
