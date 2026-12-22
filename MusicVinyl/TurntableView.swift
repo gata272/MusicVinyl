@@ -39,7 +39,12 @@ struct TurntableView: View {
     var onScrub: (Double) -> Void
     /// 針を盤に載せた時に呼ばれる（再生開始）
     var onNeedleDrop: () -> Void = {}
+    /// 針を盤から離した時に呼ばれる（一時停止）
+    var onNeedleLift: () -> Void = {}
     @State private var dragNeedleRatio: CGPoint?
+    /// 掴んだ瞬間の「アーム角度 − 指の角度」。これを保持して
+    /// ドラッグ開始時にアームが指の位置へ瞬間移動しないようにする
+    @State private var dragGrabOffset: Double?
 
     @State private var scrubOffset: Double = 0
     @State private var dragStartAngle: Double?
@@ -74,27 +79,46 @@ struct TurntableView: View {
                     .gesture(
                         DragGesture(minimumDistance: 4)
                             .onChanged { value in
-                                let pivot = CGPoint(x: pivotRatio.x * s, y: pivotRatio.y * s)
-                                let point = CGPoint(x: value.location.x + s * 0.58,
-                                                    y: value.location.y)
-                                let angle = atan2(point.y - pivot.y, point.x - pivot.x)
-                                // アームレスト付近から外縁の帯の内側（約103°、
-                                // 中心から約0.85R）まで。再生時の針位置の帯と
-                                // 同じ範囲にして、乗せた位置から再生が始まる
-                                // 一貫性を保つ。
-                                let clamped = min(max(angle, 1.35), 1.80)
-                                let length = armLengthRatio * s
+                                let point = CGPoint(x: (value.location.x + s * 0.58) / s,
+                                                    y: value.location.y / s)
+                                let touchAngle = atan2(point.y - pivotRatio.y,
+                                                       point.x - pivotRatio.x)
+                                // 掴んだ瞬間のアーム角度との差を保持する。
+                                // 指の角度をそのままアーム角度にすると、
+                                // 支点付近や盤右側を触った瞬間にアームが
+                                // その角度へ瞬間移動してしまう。
+                                if dragGrabOffset == nil {
+                                    let base = baseNeedleRatio()
+                                    let armAngle = atan2(base.y - pivotRatio.y,
+                                                         base.x - pivotRatio.x)
+                                    dragGrabOffset = armAngle - touchAngle
+                                }
+                                // アームレスト（90°、盤外）から外縁の帯の
+                                // 内側（約103°、中心から約0.85R）まで。
+                                let target = touchAngle + (dragGrabOffset ?? 0)
+                                let clamped = min(max(target, .pi / 2), 1.80)
                                 dragNeedleRatio = CGPoint(
-                                    x: (pivot.x + cos(clamped) * length) / s,
-                                    y: (pivot.y + sin(clamped) * length) / s)
+                                    x: pivotRatio.x + cos(clamped) * armLengthRatio,
+                                    y: pivotRatio.y + sin(clamped) * armLengthRatio)
                             }
                             .onEnded { _ in
                                 if let drag = dragNeedleRatio {
-                                    let center = centerRatio
-                                    let dist = hypot(drag.x - center.x, drag.y - center.y)
-                                    if dist < radiusRatio { onNeedleDrop() }
+                                    let dist = hypot(drag.x - centerRatio.x,
+                                                     drag.y - centerRatio.y)
+                                    // 離した位置から滑らかに定位置へ移るよう、
+                                    // 現在の浮き具合をエンジンへ引き継ぐ。
+                                    // これがないと離した瞬間に溝位置へ戻ってしまう。
+                                    let lift = liftForNeedleRatio(drag)
+                                    if dist < radiusRatio {
+                                        engine.holdArm(liftTarget: 0, fromLift: lift)
+                                        onNeedleDrop()
+                                    } else {
+                                        engine.holdArm(liftTarget: 1, fromLift: lift)
+                                        onNeedleLift()
+                                    }
                                 }
                                 dragNeedleRatio = nil
+                                dragGrabOffset = nil
                             }
                     )
                 if showJacket, jacketFront {
@@ -566,27 +590,12 @@ struct TurntableView: View {
 
     private func tonearm(size s: CGFloat) -> some View {
         Canvas { context, _ in
-            let center = CGPoint(x: centerRatio.x * s, y: centerRatio.y * s)
-            let radius = radiusRatio * s
             let pivot = CGPoint(x: pivotRatio.x * s, y: pivotRatio.y * s)
             let armLength = armLengthRatio * s
 
-            // 溝上の針位置（外縁の帯0.95R → 0.85R）。
-            // 進行で少し内側へ動くが、ラベルには近づかない。
-            let grooveRadius = radius * (0.95 - 0.10 * engine.progressFraction)
-            let groove = needlePoint(center: center, pivot: pivot,
-                                     grooveRadius: grooveRadius, armLength: armLength)
-            // アームレスト位置（参考どおり管は垂直。針は盤の外、シェルも枠内に収まる）
-            let restAngle = 90.0 * .pi / 180
-            let rest = CGPoint(x: pivot.x + cos(restAngle) * armLength,
-                               y: pivot.y + sin(restAngle) * armLength)
-            // 浮き具合→レストへの寄り（小さい浮きでは少しだけ外へ）
             let lift = engine.armLift
-            let blend = lift <= 0.55 ? lift * 0.18 : 0.099 + (lift - 0.55) / 0.45 * 0.901
-            var needle = CGPoint(
-                x: groove.x + (rest.x - groove.x) * blend,
-                y: groove.y + (rest.y - groove.y) * blend
-            )
+            let base = baseNeedleRatio()
+            var needle = CGPoint(x: base.x * s, y: base.y * s)
             if let drag = dragNeedleRatio {
                 needle = CGPoint(x: drag.x * s, y: drag.y * s)
             }
@@ -741,6 +750,47 @@ struct TurntableView: View {
             context.fill(shellPath, with: .color(black))
         }
         .frame(width: s, height: s)
+    }
+
+    /// 溝上の針位置（割合座標）。外縁の帯0.95R → 0.85R。
+    /// 進行で少し内側へ動くが、ラベルには近づかない。
+    private func grooveNeedleRatio() -> CGPoint {
+        let grooveRadius = radiusRatio * (0.95 - 0.10 * engine.progressFraction)
+        return needlePoint(center: centerRatio, pivot: pivotRatio,
+                           grooveRadius: grooveRadius, armLength: armLengthRatio)
+    }
+
+    /// アームレスト位置（割合座標。管は垂直、針は盤の外）
+    private func restNeedleRatio() -> CGPoint {
+        CGPoint(x: pivotRatio.x, y: pivotRatio.y + armLengthRatio)
+    }
+
+    /// 浮き具合→レストへの寄り（小さい浮きでは少しだけ外へ）
+    private func blend(forLift lift: Double) -> Double {
+        lift <= 0.55 ? lift * 0.18 : 0.099 + (lift - 0.55) / 0.45 * 0.901
+    }
+
+    /// ドラッグしていない時の針位置（割合座標）
+    private func baseNeedleRatio() -> CGPoint {
+        let groove = grooveNeedleRatio()
+        let rest = restNeedleRatio()
+        let blend = blend(forLift: engine.armLift)
+        return CGPoint(x: groove.x + (rest.x - groove.x) * blend,
+                       y: groove.y + (rest.y - groove.y) * blend)
+    }
+
+    /// 針位置から浮き具合を逆算する（ドラッグを離した位置から
+    /// 滑らかに定位置へ移すための引き継ぎ用）
+    private func liftForNeedleRatio(_ needle: CGPoint) -> Double {
+        let groove = grooveNeedleRatio()
+        let rest = restNeedleRatio()
+        let dx = rest.x - groove.x
+        let dy = rest.y - groove.y
+        let lengthSq = dx * dx + dy * dy
+        guard lengthSq > 0 else { return engine.armLift }
+        let t = min(1, max(0, ((needle.x - groove.x) * dx
+                               + (needle.y - groove.y) * dy) / lengthSq))
+        return t <= 0.099 ? t / 0.18 : 0.55 + (t - 0.099) / 0.901 * 0.45
     }
 
     /// 盤中心からgrooveRadius、支点からarmLengthの交点（盤の右側）
