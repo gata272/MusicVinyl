@@ -629,16 +629,18 @@ struct TurntableView: View {
             let q = CGPoint(x: -h.y, y: h.x)
             let shellTransform = CGAffineTransform(
                 a: q.x, b: q.y, c: h.x, d: h.y, tx: needle.x, ty: needle.y)
-            // シェルは参照どおり素朴な角丸長方形（先細りなし。
-            // 幅0.060s=管0.020sの約3倍、長さ0.115s。
-            // 針先として計算する座標は従来どおり前端から0.020s手前）
-            let shellBackY = -s * 0.095
-            let shellFrontY = s * 0.020
-            let shellHalf = s * 0.030
+            // シェルは素朴な角丸長方形（先細りなし。
+            // 幅0.045s=管0.020sの約2.2倍、長さ0.115s。
+            // 管との接点がシェルの後ろ寄りになるよう、シェル全体を
+            // 前へ0.023sずらし、接点から前へ長く伸びる形にした。
+            // 針先として計算する座標は不変）
+            let shellBackY = -s * 0.072
+            let shellFrontY = s * 0.043
+            let shellHalf = s * 0.0225
             let shell = Path(roundedRect: CGRect(
                 x: -shellHalf, y: shellBackY,
                 width: shellHalf * 2, height: shellFrontY - shellBackY),
-                cornerRadius: s * 0.006)
+                cornerRadius: s * 0.005)
             let shellPath = shell.applying(shellTransform)
 
             // 背景に溶ける薄い楕円プレート（参照画像どおり）
@@ -713,19 +715,8 @@ struct TurntableView: View {
             context.stroke(housingEdge, with: .color(.white.opacity(0.16)),
                            style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
-            // ヘッドシェル: 黒い長方形だけ（装飾なし）＋小さなフィンガーリフト
+            // ヘッドシェル: 黒い長方形だけ（装飾なし、フィンガーリフトなし）
             context.fill(shellPath, with: .color(black))
-            let liftBase = CGPoint(x: needle.x + h.x * s * (-0.095 + 0.115 * 0.80)
-                                        - q.x * s * 0.024,
-                                   y: needle.y + h.y * s * (-0.095 + 0.115 * 0.80)
-                                        - q.y * s * 0.024)
-            let liftTip = CGPoint(x: liftBase.x - q.x * s * 0.028 + h.x * s * 0.004,
-                                  y: liftBase.y - q.y * s * 0.028 + h.y * s * 0.004)
-            var fingerLift = Path()
-            fingerLift.move(to: liftBase)
-            fingerLift.addLine(to: liftTip)
-            context.stroke(fingerLift, with: .color(black),
-                           style: StrokeStyle(lineWidth: s * 0.005, lineCap: .round))
         }
         .frame(width: s, height: s)
     }
