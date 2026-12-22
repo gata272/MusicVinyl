@@ -7,8 +7,10 @@ struct LibraryView: View {
     /// タップした項目と、その実測フレーム（全体座標）、棚表示かどうか
     var onSelect: (LibraryItem, CGRect, Bool) -> Void
     var onOpenSettings: () -> Void
-    /// 抜き出し中の項目キー。主役は隠れ、周囲は沈む
+    /// 抜き出し中の項目キー。主役の元位置は空ける
     var pulledKey: String? = nil
+    /// 周囲と文字を消す（参照動画: 他が消えて主役だけ残る）
+    var fadeOthers: Bool = false
 
     enum Tab: String, CaseIterable { case albums = "アルバム", playlists = "リスト" }
     enum ViewMode: String, CaseIterable { case shelf = "リスト", grid = "グリッド" }
@@ -70,8 +72,13 @@ struct LibraryView: View {
 
             VStack(spacing: 0) {
                 topBar
+                    .opacity(fadeOthers ? 0 : 1)
+                    .allowsHitTesting(!fadeOthers)
+                    .animation(.easeOut(duration: 0.25), value: fadeOthers)
                 if searching {
                     searchField
+                        .opacity(fadeOthers ? 0 : 1)
+                        .animation(.easeOut(duration: 0.25), value: fadeOthers)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .offset(y: -6))
                                 .animation(Motion.small),
@@ -267,8 +274,8 @@ struct LibraryView: View {
                             .aspectRatio(1, contentMode: .fit)
                     }
                     .opacity(cellOpacity(item))
-                    .scaleEffect(cellScale(item))
-                    .animation(Motion.small, value: pulledKey)
+                    .animation(.easeOut(duration: 0.25), value: fadeOthers)
+                    .animation(.easeOut(duration: 0.25), value: pulledKey)
                 }
             }
             .padding(.bottom, 96) // ミニプレイヤー分
@@ -293,14 +300,6 @@ struct LibraryView: View {
         return ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                        // 抜き出し中、隣は空いた隙間へ少し倒れ込む（参考: Spine）
-                        let pulledIndex = list.firstIndex { $0.pullKey == pulledKey }
-                        let lean: CGFloat = {
-                            guard let pulledIndex, index != pulledIndex else { return 0 }
-                            let distance = index - pulledIndex
-                            let amount: CGFloat = abs(distance) == 1 ? 7 : (abs(distance) == 2 ? 3 : 0)
-                            return distance > 0 ? -amount : amount
-                        }()
                         let itemHeight: CGFloat = 84
                         let centerY = 26 + CGFloat(index) * (itemHeight + 2)
                             + itemHeight / 2 - shelfScrollOffset
@@ -312,9 +311,8 @@ struct LibraryView: View {
                             }
                         }
                         .opacity(cellOpacity(item))
-                        .offset(y: lean)
-                        .rotationEffect(.degrees(Double(lean) * 0.12))
-                        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: pulledKey)
+                        .animation(.easeOut(duration: 0.25), value: fadeOthers)
+                        .animation(.easeOut(duration: 0.25), value: pulledKey)
                         .zIndex(item.pullKey == pulledKey ? 1000 : -abs(t) * 100) // 中央にあるものほど前面
                     }
                 }
@@ -410,7 +408,8 @@ struct LibraryView: View {
                         shelfSpineItem(item, size: size)
                     }
                     .opacity(cellOpacity(item))
-                    .animation(Motion.small, value: pulledKey)
+                    .animation(.easeOut(duration: 0.25), value: fadeOthers)
+                    .animation(.easeOut(duration: 0.25), value: pulledKey)
                     .zIndex(Double(list.count - index))
                 }
             }
@@ -437,15 +436,10 @@ struct LibraryView: View {
             .contentShape(Rectangle())
     }
 
-    /// 抜き出し中、主役の元位置は空け、周囲は沈ませる
+    /// 抜き出し中、主役の元位置は空け、周囲は消える（沈むのではなくフェードアウト）
     private func cellOpacity(_ item: LibraryItem) -> Double {
-        guard let pulledKey else { return 1 }
-        return item.pullKey == pulledKey ? 0 : 0.45
-    }
-
-    private func cellScale(_ item: LibraryItem) -> CGFloat {
-        guard let pulledKey, item.pullKey != pulledKey else { return 1 }
-        return 0.98
+        if item.pullKey == pulledKey { return 0 }
+        return fadeOthers ? 0 : 1
     }
 
     private func jacketImage(_ item: LibraryItem) -> some View {
