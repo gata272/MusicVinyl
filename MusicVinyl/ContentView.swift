@@ -17,6 +17,21 @@ struct ContentView: View {
     @State private var seekDragFraction: Double?
 
     enum Screen { case player, library, detail, queue }
+
+    /// 画面の深さ。深くなる遷移は入り（丁寧）、浅くなる遷移は出（速く）。
+    private func depth(_ s: Screen) -> Int {
+        switch s {
+        case .player: return 0
+        case .library: return 1
+        case .detail: return 2
+        case .queue: return 3
+        }
+    }
+
+    private func go(to next: Screen) {
+        let anim = depth(next) > depth(screen) ? Motion.screenIn : Motion.screenOut
+        withAnimation(anim) { screen = next }
+    }
     @State private var screen: Screen = .player
     @State private var queueReturn: Screen = .player
     @State private var selectedItem: LibraryItem?
@@ -32,33 +47,38 @@ struct ContentView: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                     .opacity(screen == .player ? 1 : 0)
+                    .scaleEffect(screen == .player ? 1 : 0.985)
                     .allowsHitTesting(screen == .player)
 
                 LibraryView(spotify: spotify, onSelect: { item in
                     selectedItem = item
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .detail }
+                    go(to: .detail)
                 }, onOpenSettings: { showSettings = true })
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .library ? 1 : 0)
+                .offset(y: screen == .library ? 0 : 14)
                 .allowsHitTesting(screen == .library)
 
                 if let selectedItem {
                     DetailView(spotify: spotify, item: selectedItem) {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .library }
+                        go(to: .library)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
                     .opacity(screen == .detail ? 1 : 0)
+                    .scaleEffect(screen == .detail ? 1 : 0.96)
+                    .offset(y: screen == .detail ? 0 : 18)
                     .allowsHitTesting(screen == .detail)
                 }
 
                 QueueView(spotify: spotify, isActive: screen == .queue) {
-                    withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = queueReturn }
+                    go(to: queueReturn)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .queue ? 1 : 0)
+                .offset(y: screen == .queue ? 0 : 28)
                 .allowsHitTesting(screen == .queue)
 
                 if screen != .player {
@@ -69,13 +89,17 @@ struct ContentView: View {
                             .padding(.bottom, 14)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity)
+                            .animation(Motion.screenIn.delay(0.06)),
+                        removal: .move(edge: .bottom).combined(with: .opacity)
+                            .animation(Motion.screenOut)
+                    ))
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.88), value: screen)
         .onAppear {
             engine.targetDegreesPerSecond = spinSpeed
             engine.start()
@@ -120,7 +144,7 @@ struct ContentView: View {
     private var miniPlayer: some View {
         HStack(spacing: 12) {
             Button {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .player }
+                go(to: .player)
             } label: {
                 HStack(spacing: 12) {
                     Group {
@@ -151,24 +175,28 @@ struct ContentView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle(scale: 0.98))
 
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
                     .font(.system(size: 19, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
             }
+            .buttonStyle(PressableStyle())
             Button {
                 queueReturn = screen
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .queue }
+                go(to: .queue)
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
                     .frame(width: 40, height: 44)
             }
+            .buttonStyle(PressableStyle())
         }
+        .animation(Motion.small, value: spotify.track?.isPlaying)
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .padding(.vertical, 7)
@@ -253,6 +281,8 @@ struct ContentView: View {
                         .scaledToFill()
                         .blur(radius: 70)
                         .opacity(0.55)
+                        .id(spotify.track?.id ?? "")
+                        .transition(.opacity)
                 }
             }
             .overlay {
@@ -263,7 +293,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
             }
             .clipped()
-            .animation(.easeInOut(duration: 0.8), value: spotify.track?.id)
+            .animation(Motion.ambient, value: spotify.track?.id)
     }
 
     // MARK: - 上部バー
@@ -271,7 +301,7 @@ struct ContentView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Button {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .library }
+                go(to: .library)
             } label: {
                 Image(systemName: "square.grid.2x2")
                     .font(.system(size: 16, weight: .medium))
@@ -280,6 +310,7 @@ struct ContentView: View {
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
             }
+            .buttonStyle(PressableStyle())
             VStack(alignment: .leading, spacing: 1) {
                 Text("MusicVinyl")
                     .font(.headline)
@@ -295,11 +326,13 @@ struct ContentView: View {
                 } label: {
                     Image(systemName: jacketFront ? "opticaldisc" : "square.stack")
                         .font(.system(size: 17, weight: .medium))
+                        .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(width: 40, height: 40)
                         .background(.ultraThinMaterial, in: Circle())
                         .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
                 }
+                .buttonStyle(PressableStyle())
             }
             trackMenu
             Button {
@@ -312,6 +345,7 @@ struct ContentView: View {
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
             }
+            .buttonStyle(PressableStyle())
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
@@ -360,6 +394,9 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 14)
+        .id(spotify.track?.id ?? "none")
+        .transition(.opacity.combined(with: .offset(y: 5)))
+        .animation(Motion.small, value: spotify.track?.id)
     }
 
     private func lyricLine(track: TrackInfo) -> some View {
@@ -390,6 +427,7 @@ struct ContentView: View {
                 }
             }
             .padding(.top, 6)
+            .animation(Motion.small, value: lyrics.currentIndex(progressMs: progress))
         }
     }
 
@@ -461,7 +499,7 @@ struct ContentView: View {
                     Task {
                         if let item = await spotify.fetchAlbumItem(id: albumID) {
                             selectedItem = item
-                            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .detail }
+                            go(to: .detail)
                         }
                     }
                 } label: {
@@ -470,7 +508,7 @@ struct ContentView: View {
             }
             Button {
                 queueReturn = .player
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .queue }
+                go(to: .queue)
             } label: {
                 Label("キュー", systemImage: "list.bullet")
             }
@@ -521,6 +559,7 @@ struct ContentView: View {
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
                     .font(.system(size: 30, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.black)
                     .frame(width: 64, height: 64)
                     .background(.white, in: Circle())
@@ -547,7 +586,7 @@ struct ContentView: View {
             }
             Button {
                 queueReturn = .player
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) { screen = .queue }
+                go(to: .queue)
             } label: {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 16, weight: .semibold))
@@ -555,6 +594,10 @@ struct ContentView: View {
                     .frame(width: 40, height: 40)
             }
         }
+        .buttonStyle(PressableStyle())
+        .animation(Motion.small, value: spotify.shuffleOn)
+        .animation(Motion.small, value: spotify.repeatMode)
+        .animation(Motion.small, value: spotify.track?.isPlaying)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial, in: Capsule())
@@ -724,10 +767,11 @@ private struct FullLyricsView: View {
                         }
                         .padding(.horizontal, 28)
                         .padding(.vertical, 30)
+                        .animation(Motion.small, value: current)
                     }
                     .onChange(of: current) { _, newValue in
                         if let newValue {
-                            withAnimation(.easeInOut(duration: 0.45)) {
+                            withAnimation(.spring(response: 0.5, dampingFraction: 1.0)) {
                                 proxy.scrollTo(newValue, anchor: .center)
                             }
                         }
