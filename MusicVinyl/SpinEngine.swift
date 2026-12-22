@@ -34,6 +34,18 @@ final class SpinEngine: ObservableObject {
     private var cueLiftRemaining: TimeInterval = 0
     /// 盤を指で回している間は自動回転を止める
     var isScrubbing = false
+    /// アームをドラッグで離した直後の浮き目標の上書き。
+    /// Spotify側の再生状態が追いつくまで保持し、離した位置から
+    /// 定位置へ滑らかに移す（溝位置へ瞬間移動させない）。
+    private var armLiftOverride: Double?
+    private var armLiftOverrideRemaining: TimeInterval = 0
+
+    /// ドラッグを離した位置の浮き具合から、目標へ滑らかに移す
+    func holdArm(liftTarget: Double, fromLift: Double) {
+        armLift = fromLift
+        armLiftOverride = liftTarget
+        armLiftOverrideRemaining = 3
+    }
 
     func start() {
         guard displayLink == nil else { return }
@@ -59,6 +71,10 @@ final class SpinEngine: ObservableObject {
             trackID = track.id
             hasTrack = true
             isPlaying = track.isPlaying
+            // 再生状態が上書き目標に追いついたら通常判定へ戻す
+            if let override = armLiftOverride, track.isPlaying == (override == 0) {
+                armLiftOverride = nil
+            }
             progressMs = track.progressMs
             durationMs = track.durationMs
             fetchedAt = track.fetchedAt
@@ -95,8 +111,14 @@ final class SpinEngine: ObservableObject {
 
         // 針の浮き
         if cueLiftRemaining > 0 { cueLiftRemaining -= dt }
+        if armLiftOverrideRemaining > 0 {
+            armLiftOverrideRemaining -= dt
+            if armLiftOverrideRemaining <= 0 { armLiftOverride = nil }
+        }
         let liftTarget: Double
-        if !hasTrack {
+        if let override = armLiftOverride {
+            liftTarget = override
+        } else if !hasTrack {
             liftTarget = 1
         } else if cueLiftRemaining > 0 {
             liftTarget = 0.55
