@@ -66,7 +66,7 @@ extension SpotifyClient {
                     kind: .album,
                     name: entry.album.name,
                     subtitle: entry.album.artists?.map(\.name).joined(separator: ", ") ?? "",
-                    imageURL: entry.album.images?.first.flatMap { URL(string: $0.url) },
+                    imageURL: entry.album.images?.first?.url.flatMap { URL(string: $0) },
                     addedAt: Self.parseDate(entry.addedAt),
                     totalTracks: entry.album.totalTracks ?? 0,
                     releaseYear: entry.album.releaseDate.map { String($0.prefix(4)) }
@@ -84,17 +84,20 @@ extension SpotifyClient {
         while offset < 300 {
             guard let (data, code) = await api("/me/playlists?limit=50&offset=\(offset)") else { break }
             if code == 403 { return (items, true) }
-            guard code == 200, let page = decode(PlaylistsPage.self, from: data) else { break }
+            guard code == 200, let page = decode(PlaylistsPage.self, from: data) else {
+                if items.isEmpty { status = "プレイリスト取得エラー (\(code))" }
+                break
+            }
             items += page.items.compactMap { pl in
                 guard let id = pl.id else { return nil }
                 return LibraryItem(
                     id: id,
                     kind: .playlist,
-                    name: pl.name,
+                    name: pl.name ?? "",
                     subtitle: pl.owner?.displayName ?? "",
-                    imageURL: pl.images?.first.flatMap { URL(string: $0.url) },
+                    imageURL: pl.images?.first?.url.flatMap { URL(string: $0) },
                     addedAt: nil,
-                    totalTracks: pl.tracks?.total ?? 0
+                    totalTracks: pl.totalTracks
                 )
             }
             if page.next == nil || page.items.isEmpty { break }
@@ -110,7 +113,7 @@ extension SpotifyClient {
         return LibraryItem(
             id: album.id, kind: .album, name: album.name,
             subtitle: album.artists?.map(\.name).joined(separator: ", ") ?? "",
-            imageURL: album.images?.first.flatMap { URL(string: $0.url) },
+            imageURL: album.images?.first?.url.flatMap { URL(string: $0) },
             addedAt: nil, totalTracks: album.totalTracks ?? 0,
             releaseYear: album.releaseDate.map { String($0.prefix(4)) }
         )
@@ -139,10 +142,13 @@ extension SpotifyClient {
             var rows: [TrackRow] = []
             var offset = 0
             while offset < 500 {
-                guard let (data, code) = await api("/playlists/\(item.id)/tracks?limit=100&offset=\(offset)&fields=next,items(track(id,name,duration_ms,artists(name)))"),
-                      code == 200, let page = decode(PlaylistTracksPage.self, from: data) else { break }
+                guard let (data, code) = await api("/playlists/\(item.id)/items?limit=100&offset=\(offset)&fields=next,items(item(id,name,duration_ms,artists(name)))") else { break }
+                guard code == 200, let page = decode(PlaylistTracksPage.self, from: data) else {
+                    if rows.isEmpty { status = "プレイリスト取得エラー (\(code))" }
+                    break
+                }
                 rows += page.items.enumerated().compactMap { i, entry in
-                    guard let t = entry.track, let id = t.id else { return nil }
+                    guard let t = entry.item, let id = t.id else { return nil }
                     return TrackRow(id: id, name: t.name,
                                     artist: t.artists?.map(\.name).joined(separator: ", ") ?? "",
                                     durationMs: t.durationMs, index: offset + i)
@@ -243,22 +249,22 @@ extension SpotifyClient {
 
     func searchLibrary(query: String) async -> [LibraryItem] {
         let q = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
-        guard let (data, code) = await api("/search?q=\(q)&type=album,playlist&limit=24"),
+        guard let (data, code) = await api("/search?q=\(q)&type=album,playlist&limit=10"),
               code == 200, let result = decode(SearchResult.self, from: data) else { return [] }
         var items: [LibraryItem] = []
         items += (result.albums?.items ?? []).map { album in
             LibraryItem(id: album.id, kind: .album, name: album.name,
                         subtitle: album.artists?.map(\.name).joined(separator: ", ") ?? "",
-                        imageURL: album.images?.first.flatMap { URL(string: $0.url) },
+                        imageURL: album.images?.first?.url.flatMap { URL(string: $0) },
                         addedAt: nil, totalTracks: album.totalTracks ?? 0,
                         releaseYear: album.releaseDate.map { String($0.prefix(4)) })
         }
         items += (result.playlists?.items ?? []).compactMap { pl in
             guard let id = pl.id else { return nil }
-            return LibraryItem(id: id, kind: .playlist, name: pl.name,
+            return LibraryItem(id: id, kind: .playlist, name: pl.name ?? "",
                                subtitle: pl.owner?.displayName ?? "",
-                               imageURL: pl.images?.first.flatMap { URL(string: $0.url) },
-                               addedAt: nil, totalTracks: pl.tracks?.total ?? 0)
+                               imageURL: pl.images?.first?.url.flatMap { URL(string: $0) },
+                               addedAt: nil, totalTracks: pl.totalTracks)
         }
         return items
     }
@@ -272,7 +278,7 @@ extension SpotifyClient {
 
 // MARK: - レスポンス型
 
-private struct ImageObject: Decodable { let url: String }
+private struct ImageObject: Decodable { let url: String? }
 private struct ArtistObject: Decodable { let name: String }
 
 private struct AlbumObject: Decodable {
@@ -295,12 +301,15 @@ private struct SavedAlbumsPage: Decodable {
 
 private struct PlaylistObject: Decodable {
     let id: String?
-    let name: String
+    let name: String?
     let images: [ImageObject]?
     let owner: Owner?
-    let tracks: Tracks?
+    // 2026年2月のAPI変更で tracks は items に改名され、旧tracksはnullになる
+    let tracks: Summary?
+    let items: Summary?
     struct Owner: Decodable { let displayName: String? }
-    struct Tracks: Decodable { let total: Int }
+    struct Summary: Decodable { let total: Int? }
+    var totalTracks: Int { items?.total ?? tracks?.total ?? 0 }
 }
 
 private struct PlaylistsPage: Decodable {
@@ -322,7 +331,17 @@ private struct AlbumTracksPage: Decodable {
 private struct PlaylistTracksPage: Decodable {
     let items: [Entry]
     let next: String?
-    struct Entry: Decodable { let track: Track? }
+    struct Entry: Decodable {
+        let item: Track?
+        private enum CodingKeys: String, CodingKey { case item, track }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // 新仕様は item。旧仕様の track（オブジェクト）も読む。
+            // 新仕様では track がBoolになることがあるので、失敗したら無視する
+            item = (try? container.decodeIfPresent(Track.self, forKey: .item)) ??
+                   (try? container.decodeIfPresent(Track.self, forKey: .track)) ?? nil
+        }
+    }
     struct Track: Decodable {
         let id: String?
         let name: String
