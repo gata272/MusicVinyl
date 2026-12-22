@@ -31,6 +31,8 @@ struct TrackInfo: Equatable {
 /// Client IDもMusicRainに入れたものと同じでよい。
 @MainActor
 final class SpotifyClient: ObservableObject {
+    /// デバイスが無くて保留した再生（アプリ復帰時に再試行）
+    var pendingPlay: (item: LibraryItem, offset: Int)?
     @Published var clientID: String {
         didSet { UserDefaults.standard.set(clientID, forKey: "spotifyClientID") }
     }
