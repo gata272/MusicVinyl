@@ -170,6 +170,25 @@ extension SpotifyClient {
         return result
     }
 
+    /// デバイスが無くて保留した再生（アプリ復帰時に再試行）
+    var pendingPlay: (item: LibraryItem, offset: Int)?
+
+    func retryPendingPlay() async {
+        guard let pending = pendingPlay else { return }
+        pendingPlay = nil
+        // Spotifyがデバイスとして見えるまで少し待って再試行
+        for _ in 0..<5 {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if let (devData, code) = await api("/me/player/devices"), code == 200,
+               let json = try? JSONSerialization.jsonObject(with: devData) as? [String: Any],
+               let devices = json["devices"] as? [[String: Any]], !devices.isEmpty {
+                await playContext(pending.item, offset: pending.offset)
+                return
+            }
+        }
+        status = "再生デバイスが見つかりません（Spotifyで一度再生してください）"
+    }
+
     // MARK: - 再生開始
 
     /// アルバム/プレイリストを、指定位置の曲から再生する
@@ -182,15 +201,27 @@ extension SpotifyClient {
         let data = try? JSONSerialization.data(withJSONObject: body)
         // アクティブなデバイスがないと404になるため、デバイスを指定する
         var path = "/me/player/play"
+        var foundDevice = false
         if let (devData, code) = await api("/me/player/devices"), code == 200,
            let json = try? JSONSerialization.jsonObject(with: devData) as? [String: Any],
            let devices = json["devices"] as? [[String: Any]], !devices.isEmpty {
             let device = devices.first(where: { ($0["is_active"] as? Bool) == true }) ?? devices[0]
             if let deviceId = device["id"] as? String {
                 path += "?device_id=\(deviceId)"
+                foundDevice = true
             }
         }
-        await playerCommand(method: "PUT", path: path, body: data)
+        if foundDevice {
+            await playerCommand(method: "PUT", path: path, body: data)
+        } else {
+            // Spotifyアプリが眠っているとデバイスが見えない。
+            // そのアルバムでSpotifyを開いて起こし、戻ってきたら自動で再試行する
+            pendingPlay = (item, offset)
+            status = "Spotifyを開きます。戻ると再生が始まります"
+            if let url = URL(string: item.uri) {
+                await MainActor.run { UIApplication.shared.open(url) }
+            }
+        }
     }
 
     // MARK: - キュー
