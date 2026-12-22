@@ -32,6 +32,7 @@ struct ContentView: View {
         // 抜き出し遷移を通らない画面移動では、棚の沈み込みを残さない
         if pull == nil {
             pulledKey = nil
+            pullFadeOthers = false
             detailJacketHidden = false
             if next != .detail { pullSource = nil }
         }
@@ -57,6 +58,8 @@ struct ContentView: View {
     @State private var pull: PullFlight?
     @State private var pullDim: Double = 0
     @State private var pulledKey: String?
+    /// 周囲と文字を消すかどうか。戻りでは主役より先に周囲を戻す
+    @State private var pullFadeOthers = false
     @State private var detailJacketHidden = false
     @State private var pullGeneration = 0
     /// 戻る時に収まる元の位置
@@ -79,14 +82,14 @@ struct ContentView: View {
 
                 LibraryView(spotify: spotify, onSelect: { item, frame, isShelf in
                     pullOut(item: item, sourceFrame: frame, isShelf: isShelf)
-                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey)
+                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .library ? 1 : 0)
                 .offset(y: screen == .library || pull != nil ? 0 : 14)
                 .allowsHitTesting(screen == .library)
 
-                // 抜き出し中、棚の背景を静かに暗くする
+                // 抜き出し中は背景を暗く落とし、ジャケットだけを主役にする
                 Color.black
                     .opacity(pullDim)
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -122,6 +125,8 @@ struct ContentView: View {
                             .padding(.bottom, 14)
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
+                    .opacity(pull == nil ? 1 : 0)
+                    .animation(.easeOut(duration: 0.25), value: pull == nil)
                     .transition(.asymmetric(
                         insertion: .move(edge: .bottom).combined(with: .opacity)
                             .animation(Motion.screenIn.delay(0.06)),
@@ -136,7 +141,7 @@ struct ContentView: View {
                     let origin = geo.frame(in: .global).origin
                     let side = pull.frame.width
                     // 背表紙の見える高さは傾きで決まる。正面ではほぼ消える
-                    let spineH = max(2, 16 * abs(sin(pull.tiltX * .pi / 180)))
+                    let spineH = max(2, 20 * abs(sin(pull.tiltX * .pi / 180)))
                     let faceHalf = side / 2 * abs(cos(pull.tiltX * .pi / 180))
                     ZStack {
                         // 背表紙（厚みの面）。回転中も下辺に見える
@@ -728,12 +733,18 @@ struct ContentView: View {
         isShelf ? (-82, 0) : (-14, 10)
     }
 
-    /// 手前に浮き出した中間の形。少し大きく、少し上へ、わずかに傾く。
+    /// 手前に浮き出した中間の形。少し大きく、少し上へ。
     private func pullLiftedFrame(source: CGRect, isShelf: Bool) -> CGRect {
         let side = isShelf ? min(source.width * 0.72, 220) : source.width * 1.3
         return CGRect(x: source.midX - side / 2,
                       y: source.midY - side / 2 - 16,
                       width: side, height: side)
+    }
+
+    /// 参照動画の中間姿勢。X・Y・Z軸の複合回転で斜めに浮いた板になる。
+    /// 棚では寝た状態から起き上がり途中、グリッドでは正面から倒れ込む。
+    private func pullDiagonalTilt(isShelf: Bool) -> (x: Double, y: Double, z: Double) {
+        isShelf ? (-60, -22, -15) : (-48, -22, -15)
     }
 
     private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool) {
@@ -756,28 +767,31 @@ struct ContentView: View {
                           frame: pullStartFrame(source: sourceFrame, isShelf: isShelf),
                           cornerRadius: 2, shadowRadius: 8, rotation: 0,
                           tiltX: startTilt.x, tiltY: startTilt.y, isShelf: isShelf)
-        // 抜く・回す・移るは順番待ちにせず時間窓を重ねる（参考: Interaction Library）。
-        // 第1窓（0〜0.30秒）: 棚から手前へ抜けながら回転も始める。
-        // 周囲は沈み、隣は隙間に倒れ、背景は暗くなる
+        // 参照動画の形: 周囲と文字は素早く消え、主役だけが残る。
+        // 斜めに傾いた板として浮き上がり、回転しながら正面を向いて収まる。
+        // 第1窓（0〜0.30秒）: 周囲がフェードアウトし、主役は斜め姿勢へ
+        let diagonal = pullDiagonalTilt(isShelf: isShelf)
         withAnimation(.easeOut(duration: 0.30)) {
             pulledKey = item.pullKey
-            pullDim = 0.32
+            pullFadeOthers = true
+            pullDim = 0.55
             pull?.frame = pullLiftedFrame(source: sourceFrame, isShelf: isShelf)
             pull?.cornerRadius = 6
-            pull?.shadowRadius = 34
-            pull?.rotation = -2
-            pull?.tiltX = isShelf ? -52 : -6
-            pull?.tiltY = isShelf ? 0 : 4
+            pull?.shadowRadius = 38
+            pull?.rotation = diagonal.z
+            pull?.tiltX = diagonal.x
+            pull?.tiltY = diagonal.y
         }
         Task { @MainActor in
-            // 第2窓（0.18秒〜）: 回転を正面まで続けながら詳細位置へ移る
-            try? await Task.sleep(nanoseconds: 180_000_000)
+            // 第2窓（0.20秒〜）: 回転を正面まで続けながら詳細位置へ収まる。
+            // 減衰を弱め、Z回転がわずかに行き過ぎてから戻る（動画の着地）
+            try? await Task.sleep(nanoseconds: 200_000_000)
             guard generation == pullGeneration, pull != nil else { return }
             var target = detailJacketBox.frame
             if target == .zero {
                 target = pullLiftedFrame(source: sourceFrame, isShelf: isShelf)
             }
-            withAnimation(.spring(response: 0.50, dampingFraction: 0.90)) {
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.78)) {
                 pull?.frame = target
                 pull?.rotation = 0
                 pull?.tiltX = 0
@@ -786,7 +800,7 @@ struct ContentView: View {
                 pullDim = 0
                 screen = .detail
             }
-            try? await Task.sleep(nanoseconds: 560_000_000)
+            try? await Task.sleep(nanoseconds: 620_000_000)
             guard generation == pullGeneration else { return }
             // 同じ位置・同じ大きさで詳細側のジャケットに受け渡す
             detailJacketHidden = false
@@ -800,6 +814,7 @@ struct ContentView: View {
               let selectedItem, selectedItem.pullKey == source.item.pullKey,
               detailJacketBox.frame != .zero else {
             pulledKey = nil
+            pullFadeOthers = false
             detailJacketHidden = false
             go(to: .library)
             return
@@ -811,32 +826,37 @@ struct ContentView: View {
                           frame: detailJacketBox.frame,
                           cornerRadius: 6, shadowRadius: 26, rotation: 0,
                           tiltX: 0, tiltY: 0, isShelf: source.isShelf)
-        // 戻りは入りより速く。浮き上がりながら寝る向きへ回し始める
-        withAnimation(.easeOut(duration: 0.20)) {
+        // 戻りは入りより速い逆再生。まず斜め姿勢へ浮き上がり、背景を落とす
+        let diagonal = pullDiagonalTilt(isShelf: source.isShelf)
+        withAnimation(.easeOut(duration: 0.18)) {
             pull?.frame = pullLiftedFrame(source: source.frame, isShelf: source.isShelf)
-            pull?.shadowRadius = 34
-            pull?.rotation = -2
-            pull?.tiltX = source.isShelf ? -52 : -6
-            pull?.tiltY = source.isShelf ? 0 : 4
+            pull?.shadowRadius = 38
+            pull?.rotation = diagonal.z
+            pull?.tiltX = diagonal.x
+            pull?.tiltY = diagonal.y
+            pullDim = 0.55
         }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard generation == pullGeneration, pull != nil else { return }
             let startTilt = pullStartTilt(isShelf: source.isShelf)
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.95)) {
+            // 棚の位置・向きへ収まりながら、周囲がフェードインする
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
                 pull?.frame = pullStartFrame(source: source.frame, isShelf: source.isShelf)
                 pull?.cornerRadius = 2
                 pull?.shadowRadius = 8
                 pull?.rotation = 0
                 pull?.tiltX = startTilt.x
                 pull?.tiltY = startTilt.y
+                pullDim = 0
                 screen = .library
+                pullFadeOthers = false
             }
-            try? await Task.sleep(nanoseconds: 380_000_000)
+            try? await Task.sleep(nanoseconds: 400_000_000)
             guard generation == pullGeneration else { return }
             pull = nil
+            pulledKey = nil
             detailJacketHidden = false
-            withAnimation(Motion.small) { pulledKey = nil }
         }
     }
 
