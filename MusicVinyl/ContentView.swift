@@ -52,15 +52,16 @@ struct ContentView: View {
         var cornerRadius: CGFloat
         var shadowRadius: CGFloat
         var rotation: Double // 棚では表紙の向き（90°=横向き、0°=上下が合う）。グリッドでは平面内の傾き
-        var tiltX: Double // X軸回転。棚では寝た状態(-82°)から正面(0°)へ回る
+        var tiltX: Double // X軸回転。棚では寝た状態から正面(0°)へ回る（下半分は符号反転）
         var tiltY: Double // Y軸回転。グリッドでの向き合わせ用
         var isShelf: Bool
-        // 背表紙の帯。表紙の左辺に付いたまま回るよう、厚み・長さ・
-        // 左辺中点からの微調整量を持ち、姿勢と一緒に補間する
-        var spineThickness: CGFloat
-        var spineLength: CGFloat
-        var spineAdjust: CGPoint
+        // 背表紙は表紙と1つの容器に入れて単一の3D変換で回す剛体。
+        // 付いている辺（棚の上半分は左辺、下半分は右辺）と、
+        // 表紙の辺に対する厚みの比だけを持ち、位置・角度は補間しない
+        var spineSide: CGFloat // -1=左辺 +1=右辺
+        var spineDepthRatio: CGFloat
         var spineStyleMix: Double // 0=棚の帯（ぼかしジャケット＋文字） 1=飛行中の帯
+        var spineOpacity: Double
         var subtitleOpacity: Double
     }
     @State private var pull: PullFlight?
@@ -146,27 +147,24 @@ struct ContentView: View {
                 }
 
                 // 棚から抜き出されて飛ぶジャケット（主役）。
-                // 棚の中では背表紙は表紙の横の端（左辺）に付いている。
-                // その位置関係を剛体として固定し、表紙の下端が左側にある
-                // 横向きの状態から回転して、上下が画面と合う向きに収まる。
-                // 最終状態では背表紙は表紙の左辺にある。
+                // 背表紙は表紙の横の端（上半分は左辺、下半分は右辺）に
+                // 付いている。その位置関係を剛体として固定し、表紙の下端が
+                // 左側にある横向きの状態から回転して、上下が画面と合う
+                // 向きに収まる。
                 if let pull {
                     let origin = geo.frame(in: .global).origin
                     let side = pull.frame.width
-                    // 背表紙は表紙の左辺に付いたまま回る。帯の中心は
-                    // 左辺中点の投影（edgeVec * side/2）に微調整量を足した位置で、
-                    // 開始時は棚の帯の実位置に一致し、途中も左辺から離れない。
-                    let orientRad = pull.rotation * .pi / 180
-                    let tiltRad = pull.tiltX * .pi / 180
-                    let edgeVecX = -cos(orientRad)
-                    let edgeVecY = -sin(orientRad) * cos(tiltRad)
-                    let edgeDirX = -sin(orientRad)
-                    let edgeDirY = cos(orientRad) * cos(tiltRad)
-                    let spineRotation = atan2(edgeDirY, edgeDirX) * 180 / .pi - 90
+                    // 表紙と背表紙は単一の回転行列で回る剛体として描く。
+                    // 背表紙は表紙の辺（上半分は左辺、下半分は右辺）に
+                    // 直角に付いた面で、位置・角度を別々に補間しない。
                     ZStack {
-                        // 背表紙（表紙の左辺に付いた厚みの面）
+                        // 背表紙（表紙の辺に直角に付いた厚みの面）。
+                        // SwiftUIの入れ子3D変換は平面化されて直角の面が
+                        // 消えてしまうため、背表紙は表紙と同じ回転行列
+                        // （向き・傾きX・傾きY）から四角形を計算して描く。
+                        // 位置・角度を別々に補間しないので、表紙と完全に
+                        // 同じ回転をし、蝶番の辺は常に一致する。
                         ZStack {
-                            // 棚の帯の見た目（ぼかしたジャケット＋暗転）
                             ZStack {
                                 Color.black
                                 AsyncImage(url: pull.item.imageURL) { phase in
@@ -174,42 +172,26 @@ struct ContentView: View {
                                         image.resizable().scaledToFill()
                                     }
                                 }
-                                .frame(width: pull.spineThickness, height: pull.spineLength)
+                                .frame(width: side * 1.6, height: side * 1.6)
                                 .clipped()
                                 .blur(radius: 3)
                                 .saturation(1.25)
                                 .overlay(Color.black.opacity(0.45))
                             }
                             .opacity(1 - pull.spineStyleMix)
-                            // 飛行中の帯の見た目
                             LinearGradient(colors: [Color(white: 0.32), Color(white: 0.10)],
-                                           startPoint: .leading, endPoint: .trailing)
+                                           startPoint: .top, endPoint: .bottom)
                                 .opacity(pull.spineStyleMix)
-                            if pull.spineThickness > 7 {
-                                HStack(spacing: 6) {
-                                    Text(pull.item.name)
-                                        .font(.system(size: 10, weight: .bold))
-                                        .lineLimit(1)
-                                    Text(pull.item.subtitle)
-                                        .font(.system(size: 10))
-                                        .lineLimit(1)
-                                        .opacity(pull.subtitleOpacity)
-                                }
-                                .foregroundStyle(.white.opacity(0.95))
-                                .fixedSize()
-                                .rotationEffect(.degrees(-90))
-                            }
                         }
-                        .frame(width: pull.spineThickness, height: pull.spineLength)
-                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
-                        )
-                        .rotationEffect(.degrees(spineRotation))
-                        .offset(x: edgeVecX * side / 2 + pull.spineAdjust.x,
-                                y: edgeVecY * side / 2 + pull.spineAdjust.y)
-                        .zIndex(1)
+                        .frame(width: side * 1.6, height: side * 1.6)
+                        .modifier(SpineQuadModifier(
+                            rotation: pull.rotation, tiltX: pull.tiltX,
+                            tiltY: pull.tiltY, side: side,
+                            spineSide: pull.spineSide,
+                            depthRatio: pull.spineDepthRatio,
+                            title: pull.item.name, subtitle: pull.item.subtitle,
+                            subtitleOpacity: pull.subtitleOpacity))
+                        .opacity(pull.spineOpacity)
 
                         // ジャケット面。棚では絵柄自体が横向き（下端が左）から
                         // 回転して上下が合う。背表紙との関係は変わらない。
@@ -238,7 +220,9 @@ struct ContentView: View {
                             RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous)
                                 .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
                         )
-                        .rotationEffect(.degrees(pull.isShelf ? pull.rotation : 0))
+                        // 表紙への剛体変換。背表紙の四角形も同じ角度から
+                        // 同じ回転行列で計算される
+                        .rotationEffect(.degrees(pull.rotation))
                         .rotation3DEffect(.degrees(pull.tiltX), axis: (x: 1, y: 0, z: 0),
                                           anchor: .center, perspective: 0.35)
                         .rotation3DEffect(.degrees(pull.tiltY), axis: (x: 0, y: 1, z: 0),
@@ -247,7 +231,6 @@ struct ContentView: View {
                     .frame(width: side, height: side)
                     .shadow(color: .black.opacity(0.55), radius: pull.shadowRadius,
                             y: pull.shadowRadius * 0.55)
-                    .rotationEffect(.degrees(pull.isShelf ? 0 : pull.rotation))
                     .position(x: pull.frame.midX - origin.x,
                               y: pull.frame.midY - origin.y)
                     .allowsHitTesting(false)
@@ -776,20 +759,30 @@ struct ContentView: View {
         var rotation: Double
         var tiltX: Double
         var tiltY: Double
-        var spineThickness: CGFloat
-        var spineLength: CGFloat
-        var spineAdjust: CGPoint
         var spineStyleMix: Double
+        var spineOpacity: Double
         var subtitleOpacity: Double
     }
 
-    private func makeFlight(item: LibraryItem, pose: PullPose, isShelf: Bool) -> PullFlight {
+    private func makeFlight(item: LibraryItem, pose: PullPose, isShelf: Bool,
+                            spineSide: CGFloat, spineDepthRatio: CGFloat) -> PullFlight {
         PullFlight(item: item, frame: pose.frame, cornerRadius: pose.cornerRadius,
                    shadowRadius: pose.shadowRadius, rotation: pose.rotation,
                    tiltX: pose.tiltX, tiltY: pose.tiltY, isShelf: isShelf,
-                   spineThickness: pose.spineThickness, spineLength: pose.spineLength,
-                   spineAdjust: pose.spineAdjust, spineStyleMix: pose.spineStyleMix,
+                   spineSide: spineSide, spineDepthRatio: spineDepthRatio,
+                   spineStyleMix: pose.spineStyleMix, spineOpacity: pose.spineOpacity,
                    subtitleOpacity: pose.subtitleOpacity)
+    }
+
+    /// 背表紙が付いている辺と厚み比。棚の上半分は左辺、下半分は右辺
+    /// （中央で表紙が裏返る棚の描画に合わせる）。厚みは棚の帯の高さ16を
+    /// 表紙の辺で割った比で、飛行中も辺に比例して一定に保つ（剛体）。
+    private func spineGeometry(source: CGRect, isShelf: Bool, t: Double)
+        -> (side: CGFloat, depthRatio: CGFloat) {
+        if isShelf {
+            return (t >= 0 ? 1 : -1, 16 / max(source.width * 0.90, 1))
+        }
+        return (-1, 16 / max(source.width, 1))
     }
 
     private func applyPose(_ pose: PullPose) {
@@ -799,10 +792,8 @@ struct ContentView: View {
         pull?.rotation = pose.rotation
         pull?.tiltX = pose.tiltX
         pull?.tiltY = pose.tiltY
-        pull?.spineThickness = pose.spineThickness
-        pull?.spineLength = pose.spineLength
-        pull?.spineAdjust = pose.spineAdjust
         pull?.spineStyleMix = pose.spineStyleMix
+        pull?.spineOpacity = pose.spineOpacity
         pull?.subtitleOpacity = pose.subtitleOpacity
     }
 
@@ -816,64 +807,52 @@ struct ContentView: View {
         let tiltDeg = abs(t) * 27
         let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (8 + 9 * sin(tiltDeg * .pi / 180))
         let centerY = source.midY - t * 10 + faceOffset * scale
-        let spineThickness: CGFloat = 16 * scale
-        let spineLength = faceSize * 1.13 * scale
-        // 棚の背表紙帯の中心（セル中心 + ShelfTilt + spineOffset）
-        let spineCenterY = source.midY - t * 10
-            + faceSize / 2 * sin(t * 27 * .pi / 180) * scale
-        // 描画側の帯中心 = 左辺中点の投影 + spineAdjust。開始時に一致させる
-        let tiltX = -90 - t * 27
-        let edgeVecY = -sin(90 * Double.pi / 180) * cos(tiltX * .pi / 180)
-        let adjustY = (spineCenterY - centerY) - edgeVecY * side / 2
+        // 傾きの符号は中央を境に反転させる。上半分は -90-27t、
+        // 下半分は +90-27t。どちらも棚の投影（四隅の位置）は実姿勢と
+        // 一致するが、下半分で -90-27t のまま回すと傾きが -90° を超えて
+        // 表紙の裏面が見え、絵柄が鏡像に反転してしまう。符号を反転した
+        // 経路では表側が連続して正面を向くので反転しない。
+        let tiltX = t >= 0 ? 90 - t * 27 : -90 - t * 27
         return PullPose(
             frame: CGRect(x: source.midX - side / 2, y: centerY - side / 2,
                           width: side, height: side),
             cornerRadius: 2, shadowRadius: 16 * scale,
             rotation: 90, tiltX: tiltX, tiltY: 0,
-            spineThickness: spineThickness, spineLength: spineLength,
-            spineAdjust: CGPoint(x: 0, y: adjustY),
-            spineStyleMix: 0, subtitleOpacity: 1)
+            spineStyleMix: 0, spineOpacity: 1, subtitleOpacity: 1)
     }
 
     /// グリッドでの実際の姿勢（セルそのまま、背表紙はまだ無い）
     private func gridPose(source: CGRect) -> PullPose {
         PullPose(frame: source, cornerRadius: 2, shadowRadius: 8,
                  rotation: 0, tiltX: 0, tiltY: 0,
-                 spineThickness: 0, spineLength: source.width,
-                 spineAdjust: .zero, spineStyleMix: 1, subtitleOpacity: 0)
+                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0)
     }
 
     /// 手前に浮き出した斜めの中間姿勢
-    private func diagonalPose(source: CGRect, isShelf: Bool, startSide: CGFloat) -> PullPose {
+    private func diagonalPose(source: CGRect, isShelf: Bool, startSide: CGFloat,
+                              t: Double) -> PullPose {
         let side = isShelf
             ? max(startSide * 0.94, min(source.width * 0.85, 260))
             : source.width * 1.3
         let rotation = isShelf ? 38.0 : -15.0
-        let tiltX = isShelf ? -60.0 : -48.0
-        let thickness = max(2, 20 * abs(sin(tiltX * .pi / 180)))
-        let orientRad = rotation * .pi / 180
-        let tiltRad = tiltX * .pi / 180
-        let edgeVec = CGPoint(x: -cos(orientRad), y: -sin(orientRad) * cos(tiltRad))
-        let edgeDir = CGPoint(x: -sin(orientRad), y: cos(orientRad) * cos(tiltRad))
-        let edgeMag = max(0.001, hypot(edgeVec.x, edgeVec.y))
-        let adjust = CGPoint(x: edgeVec.x / edgeMag * (thickness / 2 - 1),
-                             y: edgeVec.y / edgeMag * (thickness / 2 - 1))
+        // 棚の下半分は傾きの符号を反転した経路を通る（shelfPose参照）。
+        // 中間姿勢も同じ符号にし、表側が連続して正面を向くようにする。
+        // Y軸の傾きも符号を合わせると、上下どちらからでも同じ斜め姿勢になる
+        let tiltX = isShelf ? (t >= 0 ? 60.0 : -60.0) : -48.0
+        let tiltY = isShelf && t >= 0 ? 22.0 : -22.0
         return PullPose(
             frame: CGRect(x: source.midX - side / 2, y: source.midY - side / 2 - 16,
                           width: side, height: side),
             cornerRadius: 6, shadowRadius: 38,
-            rotation: rotation, tiltX: tiltX, tiltY: -22,
-            spineThickness: thickness,
-            spineLength: side * 1.02 * hypot(edgeDir.x, edgeDir.y),
-            spineAdjust: adjust, spineStyleMix: 1, subtitleOpacity: 0)
+            rotation: rotation, tiltX: tiltX, tiltY: tiltY,
+            spineStyleMix: 1, spineOpacity: 1, subtitleOpacity: 0)
     }
 
     /// 詳細ジャケット位置に収まった姿勢
     private func detailPose(target: CGRect) -> PullPose {
         PullPose(frame: target, cornerRadius: 6, shadowRadius: 26,
                  rotation: 0, tiltX: 0, tiltY: 0,
-                 spineThickness: 2, spineLength: target.width,
-                 spineAdjust: .zero, spineStyleMix: 1, subtitleOpacity: 0)
+                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0)
     }
 
     private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool, t: Double) {
@@ -897,11 +876,13 @@ struct ContentView: View {
         pulledKey = item.pullKey
         let startPose = isShelf ? shelfPose(source: sourceFrame, t: t)
                                 : gridPose(source: sourceFrame)
-        pull = makeFlight(item: item, pose: startPose, isShelf: isShelf)
+        let spine = spineGeometry(source: sourceFrame, isShelf: isShelf, t: t)
+        pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
+                          spineSide: spine.side, spineDepthRatio: spine.depthRatio)
         // 第1窓（0〜0.30秒）: 周囲がフェードアウトし、主役は斜め姿勢へ。
         // 開始姿勢は棚の実姿勢なので、瞬間移動せず連続して動き出す
         let diagonal = diagonalPose(source: sourceFrame, isShelf: isShelf,
-                                    startSide: startPose.frame.width)
+                                    startSide: startPose.frame.width, t: t)
         withAnimation(.easeOut(duration: 0.30)) {
             pullFadeOthers = true
             pullDim = 0.55
@@ -948,15 +929,18 @@ struct ContentView: View {
         pullGeneration += 1
         let generation = pullGeneration
         detailJacketHidden = true
+        let spine = spineGeometry(source: source.frame, isShelf: source.isShelf,
+                                  t: source.t)
         pull = makeFlight(item: source.item,
                           pose: detailPose(target: detailJacketBox.frame),
-                          isShelf: source.isShelf)
+                          isShelf: source.isShelf,
+                          spineSide: spine.side, spineDepthRatio: spine.depthRatio)
         // 戻りは入りより速い逆再生。まず斜め姿勢へ浮き上がり、
         // 詳細の背景・文字は消え、背景を落とす
         let startPose = source.isShelf ? shelfPose(source: source.frame, t: source.t)
                                        : gridPose(source: source.frame)
         let diagonal = diagonalPose(source: source.frame, isShelf: source.isShelf,
-                                    startSide: startPose.frame.width)
+                                    startSide: startPose.frame.width, t: source.t)
         withAnimation(.easeOut(duration: 0.18)) {
             applyPose(diagonal)
             pullDim = 0.55
@@ -1022,6 +1006,113 @@ struct ContentView: View {
         let target = min(track.durationMs - 500, max(0, current + deltaMs))
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         Task { await spotify.seek(positionMs: target) }
+    }
+}
+
+
+// MARK: - 背表紙の面（表紙と同じ回転行列から計算）
+
+/// 背表紙を、表紙の辺に直角に付いた面として描く。
+/// 表紙に掛かる変換（向きの回転 → X軸の傾き → Y軸の傾き）と同じ
+/// 回転行列で背表紙の四隅を投影するので、背表紙は表紙と完全に
+/// 同じ回転をし、蝶番の辺は全段階で一致する。角度は
+/// AnimatableModifier で補間中の値を受け取る。
+struct SpineQuadModifier: AnimatableModifier {
+    var rotation: Double
+    var tiltX: Double
+    var tiltY: Double
+    var side: CGFloat
+    var spineSide: CGFloat // -1=左辺 +1=右辺
+    var depthRatio: CGFloat
+    var title: String
+    var subtitle: String
+    var subtitleOpacity: Double
+
+    var animatableData: AnimatablePair<Double,
+        AnimatablePair<Double, AnimatablePair<Double, Double>>> {
+        get {
+            AnimatablePair(rotation,
+                AnimatablePair(tiltX,
+                    AnimatablePair(tiltY, Double(side))))
+        }
+        set {
+            rotation = newValue.first
+            tiltX = newValue.second.first
+            tiltY = newValue.second.second.first
+            side = CGFloat(newValue.second.second.second)
+        }
+    }
+
+    /// 表紙と同じ回転行列 M = Ry(tiltY) * Rx(tiltX) * Rz(rotation) で
+    /// ローカル座標（中心原点、zは手前が正）を投影する
+    private func project(_ x: Double, _ y: Double, _ z: Double) -> CGPoint {
+        let rz = rotation * .pi / 180
+        let rx = tiltX * .pi / 180
+        let ry = tiltY * .pi / 180
+        // Rz
+        var px = x * cos(rz) - y * sin(rz)
+        var py = x * sin(rz) + y * cos(rz)
+        var pz = z
+        // Rx
+        let qy = py * cos(rx) - pz * sin(rx)
+        let qz = py * sin(rx) + pz * cos(rx)
+        py = qy; pz = qz
+        // Ry
+        let wx = px * cos(ry) + pz * sin(ry)
+        let wz = -px * sin(ry) + pz * cos(ry)
+        px = wx; pz = wz
+        // 表紙の rotation3DEffect(perspective: 0.35) に合わせた透視
+        let f = 1 / (1 - pz * 0.35 / max(Double(side), 1))
+        let box = Double(side) * 1.6
+        return CGPoint(x: box / 2 + px * f, y: box / 2 + py * f)
+    }
+
+    func body(content: Content) -> some View {
+        let s = Double(side)
+        let depth = s * Double(depthRatio)
+        let hx = Double(spineSide) * s / 2
+        // 蝶番の辺（表紙の辺そのもの）と、奥へ depth だけ離れた外側の辺
+        let hingeTop = project(hx, -s / 2, 0)
+        let hingeBottom = project(hx, s / 2, 0)
+        let outerBottom = project(hx, s / 2, -depth)
+        let outerTop = project(hx, -s / 2, -depth)
+        var quad = Path()
+        quad.move(to: hingeTop)
+        quad.addLine(to: hingeBottom)
+        quad.addLine(to: outerBottom)
+        quad.addLine(to: outerTop)
+        quad.closeSubpath()
+        let hingeMid = CGPoint(x: (hingeTop.x + hingeBottom.x) / 2,
+                               y: (hingeTop.y + hingeBottom.y) / 2)
+        let outerMid = CGPoint(x: (outerTop.x + outerBottom.x) / 2,
+                               y: (outerTop.y + outerBottom.y) / 2)
+        let bandWidth = hypot(outerMid.x - hingeMid.x, outerMid.y - hingeMid.y)
+        var textAngle = atan2(hingeBottom.y - hingeTop.y,
+                              hingeBottom.x - hingeTop.x) * 180 / .pi
+        if textAngle > 90 { textAngle -= 180 }
+        if textAngle < -90 { textAngle += 180 }
+        let center = CGPoint(x: (hingeMid.x + outerMid.x) / 2,
+                             y: (hingeMid.y + outerMid.y) / 2)
+        return content
+            .clipShape(quad)
+            .overlay(quad.stroke(.white.opacity(0.22), lineWidth: 0.5))
+            .overlay {
+                if bandWidth > 7 {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 10, weight: .bold))
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 10))
+                            .lineLimit(1)
+                            .opacity(subtitleOpacity)
+                    }
+                    .foregroundStyle(.white.opacity(0.95))
+                    .fixedSize()
+                    .rotationEffect(.degrees(textAngle))
+                    .position(center)
+                }
+            }
     }
 }
 
