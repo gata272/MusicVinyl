@@ -50,7 +50,7 @@ struct ContentView: View {
         var frame: CGRect // 全体座標（常に正方形。寝ている時は回転で潰れて見える）
         var cornerRadius: CGFloat
         var shadowRadius: CGFloat
-        var rotation: Double // 平面内のわずかな傾き
+        var rotation: Double // 棚では表紙の向き（90°=横向き、0°=上下が合う）。グリッドでは平面内の傾き
         var tiltX: Double // X軸回転。棚では寝た状態(-82°)から正面(0°)へ回る
         var tiltY: Double // Y軸回転。グリッドでの向き合わせ用
         var isShelf: Bool
@@ -136,36 +136,84 @@ struct ContentView: View {
                 }
 
                 // 棚から抜き出されて飛ぶジャケット（主役）。
-                // 厚み（背表紙の面）を持たせ、寝た状態から回転して正面を向く。
+                // 棚の中では背表紙は表紙の横の端（左辺）に付いている。
+                // その位置関係を剛体として固定し、表紙の下端が左側にある
+                // 横向きの状態から回転して、上下が画面と合う向きに収まる。
+                // 最終状態では背表紙は表紙の左辺にある。
                 if let pull {
                     let origin = geo.frame(in: .global).origin
                     let side = pull.frame.width
-                    // 背表紙の見える高さは傾きで決まる。正面ではほぼ消える
+                    // 背表紙の見える厚みは傾きで決まる。正面では細い左辺になる
                     let spineH = max(2, 20 * abs(sin(pull.tiltX * .pi / 180)))
                     let faceHalf = side / 2 * abs(cos(pull.tiltX * .pi / 180))
+                    // 棚: 背表紙は表紙の左辺に付いたまま回る。
+                    // 左辺の中点の投影位置・辺の向き・辺の投影長に
+                    // 背表紙の帯を一致させる（剛体として付け替わらない）。
+                    let orientRad = pull.rotation * .pi / 180
+                    let tiltRad = pull.tiltX * .pi / 180
+                    // 左辺中点の方向（表紙の向き回転→寝かせの潰れ）
+                    let edgeVecX = -cos(orientRad)
+                    let edgeVecY = -sin(orientRad) * cos(tiltRad)
+                    let edgeDist = side / 2 * sqrt(edgeVecX * edgeVecX + edgeVecY * edgeVecY)
+                    let spineAngle = atan2(edgeVecY, edgeVecX)
+                    let spineDist = edgeDist + spineH / 2 - 1
+                    // 左辺の向き（帯の長軸）と投影長
+                    let edgeDirX = -sin(orientRad)
+                    let edgeDirY = cos(orientRad) * cos(tiltRad)
+                    let spineRotation = atan2(edgeDirY, edgeDirX) * 180 / .pi - 90
+                    let spineLength = side * 1.02
+                        * sqrt(edgeDirX * edgeDirX + edgeDirY * edgeDirY)
                     ZStack {
-                        // 背表紙（厚みの面）。回転中も下辺に見える
-                        ZStack {
-                            LinearGradient(colors: [Color(white: 0.32), Color(white: 0.10)],
-                                           startPoint: .top, endPoint: .bottom)
-                            if spineH > 7 {
-                                Text(pull.item.name)
-                                    .font(.system(size: 10, weight: .bold))
-                                    .lineLimit(1)
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .padding(.horizontal, 14)
+                        if pull.isShelf {
+                            // 背表紙（表紙の左辺に付いた厚みの面）。
+                            // 帯自体も表紙と一緒に回転し、付け替わらない。
+                            ZStack {
+                                LinearGradient(colors: [Color(white: 0.32), Color(white: 0.10)],
+                                               startPoint: .leading, endPoint: .trailing)
+                                if spineH > 7 {
+                                    Text(pull.item.name)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .lineLimit(1)
+                                        .foregroundStyle(.white.opacity(0.9))
+                                        .fixedSize()
+                                        .rotationEffect(.degrees(-90))
+                                }
                             }
+                            .frame(width: spineH, height: spineLength)
+                            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
+                            )
+                            .rotationEffect(.degrees(spineRotation))
+                            .offset(x: spineDist * cos(spineAngle),
+                                    y: spineDist * sin(spineAngle))
+                            .zIndex(1)
+                        } else {
+                            // グリッド: 従来どおり下辺の厚み
+                            ZStack {
+                                LinearGradient(colors: [Color(white: 0.32), Color(white: 0.10)],
+                                               startPoint: .top, endPoint: .bottom)
+                                if spineH > 7 {
+                                    Text(pull.item.name)
+                                        .font(.system(size: 10, weight: .bold))
+                                        .lineLimit(1)
+                                        .foregroundStyle(.white.opacity(0.9))
+                                        .padding(.horizontal, 14)
+                                }
+                            }
+                            .frame(width: side * 1.02, height: spineH)
+                            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                    .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
+                            )
+                            .offset(y: faceHalf + spineH / 2 - 1)
+                            .zIndex(1)
                         }
-                        .frame(width: side * 1.02, height: spineH)
-                        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 0.5)
-                        )
-                        .offset(y: faceHalf + spineH / 2 - 1)
-                        .zIndex(1)
 
-                        // ジャケット面
+                        // ジャケット面。棚では絵柄自体が横向き（下端が左）から
+                        // 回転して上下が合う。背表紙との関係は変わらない。
                         AsyncImage(url: pull.item.imageURL) { phase in
                             switch phase {
                             case .success(let image):
@@ -191,6 +239,7 @@ struct ContentView: View {
                             RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous)
                                 .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
                         )
+                        .rotationEffect(.degrees(pull.isShelf ? pull.rotation : 0))
                         .rotation3DEffect(.degrees(pull.tiltX), axis: (x: 1, y: 0, z: 0),
                                           anchor: .center, perspective: 0.35)
                         .rotation3DEffect(.degrees(pull.tiltY), axis: (x: 0, y: 1, z: 0),
@@ -199,7 +248,7 @@ struct ContentView: View {
                     .frame(width: side, height: side)
                     .shadow(color: .black.opacity(0.55), radius: pull.shadowRadius,
                             y: pull.shadowRadius * 0.55)
-                    .rotationEffect(.degrees(pull.rotation))
+                    .rotationEffect(.degrees(pull.isShelf ? 0 : pull.rotation))
                     .position(x: pull.frame.midX - origin.x,
                               y: pull.frame.midY - origin.y)
                     .allowsHitTesting(false)
@@ -741,10 +790,16 @@ struct ContentView: View {
                       width: side, height: side)
     }
 
-    /// 参照動画の中間姿勢。X・Y・Z軸の複合回転で斜めに浮いた板になる。
-    /// 棚では寝た状態から起き上がり途中、グリッドでは正面から倒れ込む。
+    /// 中間姿勢。棚では表紙の向きが90°（横向き）から0°へ回る途中（38°）で、
+    /// 背表紙は左辺に付いたまま回っている。
+    /// グリッドでは従来の斜め姿勢（平面内の傾き-15°）。
     private func pullDiagonalTilt(isShelf: Bool) -> (x: Double, y: Double, z: Double) {
-        isShelf ? (-60, -22, -15) : (-48, -22, -15)
+        isShelf ? (-60, -22, 38) : (-48, -22, -15)
+    }
+
+    /// 開始時の表紙の向き。棚では下端が左にある横向き（90°）。
+    private func pullStartRotation(isShelf: Bool) -> Double {
+        isShelf ? 90 : 0
     }
 
     private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool) {
@@ -765,7 +820,8 @@ struct ContentView: View {
         let startTilt = pullStartTilt(isShelf: isShelf)
         pull = PullFlight(item: item,
                           frame: pullStartFrame(source: sourceFrame, isShelf: isShelf),
-                          cornerRadius: 2, shadowRadius: 8, rotation: 0,
+                          cornerRadius: 2, shadowRadius: 8,
+                          rotation: pullStartRotation(isShelf: isShelf),
                           tiltX: startTilt.x, tiltY: startTilt.y, isShelf: isShelf)
         // 参照動画の形: 周囲と文字は素早く消え、主役だけが残る。
         // 斜めに傾いた板として浮き上がり、回転しながら正面を向いて収まる。
@@ -845,7 +901,7 @@ struct ContentView: View {
                 pull?.frame = pullStartFrame(source: source.frame, isShelf: source.isShelf)
                 pull?.cornerRadius = 2
                 pull?.shadowRadius = 8
-                pull?.rotation = 0
+                pull?.rotation = pullStartRotation(isShelf: source.isShelf)
                 pull?.tiltX = startTilt.x
                 pull?.tiltY = startTilt.y
                 pullDim = 0
