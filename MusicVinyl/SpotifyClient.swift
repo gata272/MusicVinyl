@@ -42,7 +42,7 @@ final class SpotifyClient: ObservableObject {
     @Published private(set) var artworkAverage: (r: CGFloat, g: CGFloat, b: CGFloat)?
     /// 次の曲（キュー先頭）。取れなければnil
     @Published private(set) var nextTrackTitle: String?
-    @Published private(set) var status = "Spotify未接続"
+    @Published var status = "Spotify未接続"
     @Published private(set) var isLiked: Bool?
     @Published private(set) var shuffleOn = false
     @Published private(set) var repeatMode = "off" // off / context / track
