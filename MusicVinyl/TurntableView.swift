@@ -591,219 +591,137 @@ struct TurntableView: View {
             let armAngle = atan2(needle.y - pivot.y, needle.x - pivot.x)
 
             // ここから描画のみ変更（幾何・針位置・操作は従来どおり）。
-            // スリムで高級感のある実機（Rega / SME系）に寄せ、半透明プレートと
-            // ベタ塗り部品を廃止。細いテーパー管＋円筒陰影、精密加工風の
-            // 小さな金属ベース、マット黒シェル＋銀の縁ハイライトで材質を出す。
+            // ユーザー参照画像どおりのシンプル構成: 黒ハウジング＋銀管＋
+            // 黒シェルの3要素だけ。装飾は付けず、銀管の円筒グラデーションと
+            // 黒部品の弱い上縁ハイライト、柔らかい落影で質感だけ残す。
             let u = CGPoint(x: cos(armAngle), y: sin(armAngle))   // 管の向き
-            let perp = CGPoint(x: -u.y, y: u.x)                    // 管に直交
-            func along(_ base: CGPoint, _ dist: CGFloat, _ side: CGFloat = 0) -> CGPoint {
-                CGPoint(x: base.x + u.x * dist + perp.x * side,
-                        y: base.y + u.y * dist + perp.y * side)
+            let perp = CGPoint(x: -u.y, y: u.x)
+            // ローカル座標: a=支点から管方向、b=停止時に右へ
+            func pt(_ a: CGFloat, _ b: CGFloat) -> CGPoint {
+                CGPoint(x: pivot.x + u.x * a - perp.x * b,
+                        y: pivot.y + u.y * a - perp.y * b)
             }
-            func tubePath(from: CGPoint, to: CGPoint,
-                          w0: CGFloat, w1: CGFloat) -> Path {
-                var path = Path()
-                path.move(to: CGPoint(x: from.x - perp.x * w0 / 2,
-                                      y: from.y - perp.y * w0 / 2))
-                path.addLine(to: CGPoint(x: to.x - perp.x * w1 / 2,
-                                         y: to.y - perp.y * w1 / 2))
-                path.addLine(to: CGPoint(x: to.x + perp.x * w1 / 2,
-                                         y: to.y + perp.y * w1 / 2))
-                path.addLine(to: CGPoint(x: from.x + perp.x * w0 / 2,
-                                         y: from.y + perp.y * w0 / 2))
-                path.closeSubpath()
-                return path
+            // ローカル座標 (x=b, y=a) の図形を画面座標へ
+            let armTransform = CGAffineTransform(
+                a: -perp.x, b: -perp.y, c: u.x, d: u.y,
+                tx: pivot.x, ty: pivot.y)
+            func localRect(a0: CGFloat, b0: CGFloat, a1: CGFloat, b1: CGFloat,
+                           radius: CGFloat) -> Path {
+                Path(roundedRect: CGRect(x: b0, y: a0,
+                                         width: b1 - b0, height: a1 - a0),
+                     cornerRadius: radius)
+                    .applying(armTransform)
             }
-            // 円筒の陰影: 暗い縁→鏡面ハイライト帯→中間調→暗い縁
+            let armLengthPt = armLength
+            let black = Color(white: 0.07)
+            // 銀管の円筒陰影（控えめ）
             let silverStops: [Gradient.Stop] = [
-                .init(color: Color(white: 0.16), location: 0.0),
-                .init(color: Color(white: 0.55), location: 0.18),
-                .init(color: Color(white: 0.98), location: 0.34),
-                .init(color: Color(white: 0.62), location: 0.55),
-                .init(color: Color(white: 0.28), location: 0.85),
-                .init(color: Color(white: 0.12), location: 1.0),
+                .init(color: Color(white: 0.38), location: 0.0),
+                .init(color: Color(white: 0.78), location: 0.20),
+                .init(color: Color(white: 0.99), location: 0.36),
+                .init(color: Color(white: 0.66), location: 0.62),
+                .init(color: Color(white: 0.34), location: 1.0),
             ]
-            let matteStops: [Gradient.Stop] = [
-                .init(color: Color(white: 0.30), location: 0.0),
-                .init(color: Color(white: 0.13), location: 0.35),
-                .init(color: Color(white: 0.05), location: 0.75),
-                .init(color: Color(white: 0.02), location: 1.0),
-            ]
-            func fillCylinder(_ ctx: GraphicsContext, from: CGPoint, to: CGPoint,
-                              w0: CGFloat, w1: CGFloat, stops: [Gradient.Stop]) {
-                let mid = CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2)
-                let wMid = (w0 + w1) / 2
-                ctx.fill(tubePath(from: from, to: to, w0: w0, w1: w1),
-                         with: .linearGradient(
-                            Gradient(stops: stops),
-                            startPoint: CGPoint(x: mid.x - perp.x * wMid / 2,
-                                                y: mid.y - perp.y * wMid / 2),
-                            endPoint: CGPoint(x: mid.x + perp.x * wMid / 2,
-                                              y: mid.y + perp.y * wMid / 2)))
-            }
 
-            // ヘッドシェルの幾何（従来と同じ角度。針先がシェル前端近くに来る）
+            // ヘッドシェルの幾何（従来と同じ角度。針先がシェル前端近く）
             let shellAngle = armAngle + 0.62
             let h = CGPoint(x: cos(shellAngle), y: sin(shellAngle))
             let q = CGPoint(x: -h.y, y: h.x)
-            let shellBack = CGPoint(x: needle.x - h.x * s * 0.088,
-                                    y: needle.y - h.y * s * 0.088)
-            let shellFront = CGPoint(x: needle.x + h.x * s * 0.018,
-                                     y: needle.y + h.y * s * 0.018)
-            let shellWB = s * 0.016, shellWF = s * 0.011
-            func shellPoint(_ t: CGFloat, _ side: CGFloat) -> CGPoint {
-                let cx = shellBack.x + (shellFront.x - shellBack.x) * t
-                let cy = shellBack.y + (shellFront.y - shellBack.y) * t
-                return CGPoint(x: cx + q.x * side, y: cy + q.y * side)
-            }
-            var shellPath = Path()
-            shellPath.move(to: shellPoint(0, -shellWB))
-            shellPath.addLine(to: shellPoint(1, -shellWF))
-            shellPath.addLine(to: shellPoint(1, shellWF))
-            shellPath.addLine(to: shellPoint(0, shellWB))
-            shellPath.closeSubpath()
+            let shellTransform = CGAffineTransform(
+                a: q.x, b: q.y, c: h.x, d: h.y, tx: needle.x, ty: needle.y)
+            let shellPath = Path(roundedRect: CGRect(
+                x: -s * 0.031, y: -s * 0.095,
+                width: s * 0.062, height: s * 0.115),
+                cornerRadius: s * 0.010)
+                .applying(shellTransform)
+
+            // 背景に溶ける薄い楕円プレート（参照画像どおり）
+            let plate = Path(ellipseIn: CGRect(
+                x: -s * 0.088, y: -s * 0.095,
+                width: s * 0.136, height: s * 0.230))
+                .applying(armTransform)
+            context.fill(plate, with: .color(.white.opacity(0.05)))
+            context.stroke(plate, with: .color(.black.opacity(0.10)),
+                           style: StrokeStyle(lineWidth: 1))
 
             // 柔らかい落影（浮くほど遠く・薄く・ぼける）
-            let shadowOffset = CGPoint(x: s * (0.008 + lift * 0.014),
-                                       y: s * (0.013 + lift * 0.020))
+            let shadowOffset = CGPoint(x: s * (0.008 + lift * 0.012),
+                                       y: s * (0.013 + lift * 0.018))
             context.drawLayer { layer in
-                layer.addFilter(.blur(radius: s * (0.010 + lift * 0.010)))
+                layer.addFilter(.blur(radius: s * (0.009 + lift * 0.009)))
                 let shadowColor = GraphicsContext.Shading.color(
-                    .black.opacity(0.42 - lift * 0.16))
-                layer.fill(tubePath(
-                    from: CGPoint(x: pivot.x + shadowOffset.x,
-                                  y: pivot.y + shadowOffset.y),
-                    to: CGPoint(x: needle.x + shadowOffset.x,
-                                y: needle.y + shadowOffset.y),
-                    w0: s * 0.0115, w1: s * 0.0065), with: shadowColor)
-                var shiftedShell = shellPath
-                shiftedShell = shiftedShell.applying(
-                    CGAffineTransform(translationX: shadowOffset.x,
-                                      y: shadowOffset.y))
-                layer.fill(shiftedShell, with: shadowColor)
-                let baseR = s * 0.046
-                layer.fill(Path(ellipseIn: CGRect(
-                    x: pivot.x + shadowOffset.x * 0.6 - baseR,
-                    y: pivot.y + shadowOffset.y * 0.6 - baseR,
-                    width: baseR * 2, height: baseR * 2)), with: shadowColor)
+                    .black.opacity(0.40 - lift * 0.15))
+                let shift = CGAffineTransform(translationX: shadowOffset.x,
+                                              y: shadowOffset.y)
+                layer.fill(localRect(a0: s * 0.0, b0: -s * 0.010,
+                                     a1: armLengthPt - s * 0.04, b1: s * 0.010,
+                                     radius: s * 0.010).applying(shift),
+                           with: shadowColor)
+                layer.fill(localRect(a0: -s * 0.045, b0: -s * 0.085,
+                                     a1: s * 0.030, b1: s * 0.030,
+                                     radius: s * 0.008).applying(shift),
+                           with: shadowColor)
+                layer.fill(shellPath.applying(shift), with: shadowColor)
             }
 
-            // カウンターウェイト（支点の反対側。細い軸＋マット黒の円筒＋銀リング）
-            fillCylinder(context, from: pivot, to: along(pivot, -s * 0.085),
-                         w0: s * 0.008, w1: s * 0.008, stops: silverStops)
-            fillCylinder(context, from: along(pivot, -s * 0.048),
-                         to: along(pivot, -s * 0.088),
-                         w0: s * 0.042, w1: s * 0.042, stops: matteStops)
-            var weightRing = Path()
-            weightRing.move(to: along(pivot, -s * 0.053, -s * 0.021))
-            weightRing.addLine(to: along(pivot, -s * 0.053, s * 0.021))
-            context.stroke(weightRing, with: .color(Color(white: 0.82)),
-                           style: StrokeStyle(lineWidth: s * 0.003, lineCap: .butt))
+            // 銀管（太さ一定・まっすぐ）
+            let tubeMid = pt(armLengthPt / 2, 0)
+            context.fill(localRect(a0: s * 0.020, b0: -s * 0.010,
+                                   a1: armLengthPt - s * 0.050, b1: s * 0.010,
+                                   radius: s * 0.004),
+                         with: .linearGradient(
+                            Gradient(stops: silverStops),
+                            startPoint: CGPoint(x: tubeMid.x + perp.x * s * 0.010,
+                                                y: tubeMid.y + perp.y * s * 0.010),
+                            endPoint: CGPoint(x: tubeMid.x - perp.x * s * 0.010,
+                                              y: tubeMid.y - perp.y * s * 0.010)))
 
-            // 主管: 細く、先細り。鏡面ハイライト線を1本だけ重ねる
-            let tubeEnd = along(needle, -s * 0.012)
-            fillCylinder(context, from: pivot, to: tubeEnd,
-                         w0: s * 0.0115, w1: s * 0.0065, stops: silverStops)
-            var specular = Path()
-            specular.move(to: along(pivot, 0, -s * 0.0019))
-            specular.addLine(to: CGPoint(x: tubeEnd.x - perp.x * s * 0.0011,
-                                         y: tubeEnd.y - perp.y * s * 0.0011))
-            context.stroke(specular, with: .color(.white.opacity(0.9)),
-                           style: StrokeStyle(lineWidth: max(1, s * 0.0016),
-                                              lineCap: .round))
+            // 短い黒カラー（両端）
+            context.fill(localRect(a0: s * 0.028, b0: -s * 0.013,
+                                   a1: s * 0.068, b1: s * 0.013,
+                                   radius: s * 0.004),
+                         with: .color(black))
+            context.fill(localRect(a0: armLengthPt - s * 0.085, b0: -s * 0.013,
+                                   a1: armLengthPt - s * 0.045, b1: s * 0.013,
+                                   radius: s * 0.004),
+                         with: .color(black))
 
-            // シェル手前の銀カラー（細いリング1つだけ）
-            fillCylinder(context, from: along(needle, -s * 0.030),
-                         to: along(needle, -s * 0.018),
-                         w0: s * 0.013, w1: s * 0.013, stops: silverStops)
+            // 支点: 黒い角丸長方形ハウジング＋小さな円筒キャップだけ
+            context.fill(localRect(a0: -s * 0.045, b0: -s * 0.085,
+                                   a1: s * 0.030, b1: s * 0.030,
+                                   radius: s * 0.008),
+                         with: .color(black))
+            context.fill(localRect(a0: -s * 0.072, b0: -s * 0.068,
+                                   a1: -s * 0.043, b1: -s * 0.016,
+                                   radius: s * 0.004),
+                         with: .color(Color(white: 0.04)))
+            // ごく弱い上縁ハイライト
+            var housingEdge = Path()
+            housingEdge.move(to: pt(-s * 0.043, -s * 0.078))
+            housingEdge.addLine(to: pt(-s * 0.043, s * 0.023))
+            context.stroke(housingEdge, with: .color(.white.opacity(0.16)),
+                           style: StrokeStyle(lineWidth: 1, lineCap: .round))
 
-            // ヘッドシェル: スリムなマット黒＋上縁の細いハイライト＋銀ネジ2点
-            let shellMid = shellPoint(0.5, 0)
-            context.fill(shellPath, with: .linearGradient(
-                Gradient(stops: matteStops),
-                startPoint: CGPoint(x: shellMid.x - q.x * shellWB,
-                                    y: shellMid.y - q.y * shellWB),
-                endPoint: CGPoint(x: shellMid.x + q.x * shellWB,
-                                  y: shellMid.y + q.y * shellWB)))
-            var shellEdge = Path()
-            shellEdge.move(to: shellPoint(0, -shellWB))
-            shellEdge.addLine(to: shellPoint(1, -shellWF))
-            context.stroke(shellEdge, with: .color(Color(white: 0.78).opacity(0.8)),
-                           style: StrokeStyle(lineWidth: max(1, s * 0.0014),
-                                              lineCap: .round))
-            for t in [CGFloat(0.35), CGFloat(0.62)] {
-                let c = shellPoint(t, 0)
-                let r = s * 0.0035
-                context.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r,
-                                                    width: r * 2, height: r * 2)),
-                             with: .color(Color(white: 0.75)))
-            }
-            // フィンガーリフト: 細い銀線＋丸い先端
-            let liftBase = shellPoint(0.8, -s * 0.012)
-            let liftTip = CGPoint(x: liftBase.x - q.x * s * 0.030 + h.x * s * 0.010,
-                                  y: liftBase.y - q.y * s * 0.030 + h.y * s * 0.010)
+            // ヘッドシェル: 黒い長方形だけ（装飾なし）＋小さなフィンガーリフト
+            context.fill(shellPath, with: .color(black))
+            let liftBase = CGPoint(x: needle.x + h.x * s * (-0.095 + 0.115 * 0.80)
+                                        - q.x * s * 0.022,
+                                   y: needle.y + h.y * s * (-0.095 + 0.115 * 0.80)
+                                        - q.y * s * 0.022)
+            let liftTip = CGPoint(x: liftBase.x - q.x * s * 0.034 + h.x * s * 0.004,
+                                  y: liftBase.y - q.y * s * 0.034 + h.y * s * 0.004)
             var fingerLift = Path()
             fingerLift.move(to: liftBase)
             fingerLift.addLine(to: liftTip)
-            context.stroke(fingerLift, with: .color(Color(white: 0.85)),
-                           style: StrokeStyle(lineWidth: s * 0.0035, lineCap: .round))
-            let tipR = s * 0.004
-            context.fill(Path(ellipseIn: CGRect(x: liftTip.x - tipR,
-                                                y: liftTip.y - tipR,
-                                                width: tipR * 2, height: tipR * 2)),
-                         with: .color(Color(white: 0.88)))
-            // 針先
-            let stylusR = s * 0.003
+            context.stroke(fingerLift, with: .color(black),
+                           style: StrokeStyle(lineWidth: s * 0.007, lineCap: .round))
+            // 針先（位置が分かる程度に小さく）
+            let stylusR = s * 0.0025
             context.fill(Path(ellipseIn: CGRect(x: needle.x - stylusR,
                                                 y: needle.y - stylusR,
                                                 width: stylusR * 2,
                                                 height: stylusR * 2)),
                          with: .color(Color(white: 0.94)))
-
-            // 支点ベース: 小さな精密加工金属。同心リング＋ブラッシュド弧＋
-            // 外周ローレット＋ドームキャップ。大きなプレートは置かない
-            let rings: [(CGFloat, Double)] = [
-                (0.046, 0.35), (0.042, 0.55), (0.036, 0.25),
-                (0.030, 0.60), (0.023, 0.19), (0.017, 0.69),
-            ]
-            for (ratio, white) in rings {
-                let r = s * ratio
-                context.fill(Path(ellipseIn: CGRect(x: pivot.x - r, y: pivot.y - r,
-                                                    width: r * 2, height: r * 2)),
-                             with: .color(Color(white: white)))
-            }
-            for i in 0..<26 {
-                let r = s * (0.024 + 0.018 * CGFloat(i % 5) / 4)
-                let start = Angle.degrees(Double((i * 47) % 360))
-                var arc = Path()
-                arc.addArc(center: pivot, radius: r, startAngle: start,
-                           endAngle: start + .degrees(70), clockwise: false)
-                context.stroke(arc,
-                               with: .color(Color(white: 0.47 + Double((i * 37) % 90) / 255)
-                                            .opacity(0.55)),
-                               style: StrokeStyle(lineWidth: 1, lineCap: .round))
-            }
-            for i in 0..<48 {
-                let a = Double(i) / 48 * 2 * .pi
-                var tick = Path()
-                tick.move(to: CGPoint(x: pivot.x + cos(a) * s * 0.042,
-                                      y: pivot.y + sin(a) * s * 0.042))
-                tick.addLine(to: CGPoint(x: pivot.x + cos(a) * s * 0.046,
-                                         y: pivot.y + sin(a) * s * 0.046))
-                context.stroke(tick, with: .color(Color(white: 0.16)),
-                               style: StrokeStyle(lineWidth: 1, lineCap: .butt))
-            }
-            let domeR = s * 0.011
-            context.fill(Path(ellipseIn: CGRect(x: pivot.x - domeR,
-                                                y: pivot.y - domeR,
-                                                width: domeR * 2, height: domeR * 2)),
-                         with: .radialGradient(
-                            Gradient(colors: [Color(white: 0.98),
-                                              Color(white: 0.62),
-                                              Color(white: 0.30)]),
-                            center: CGPoint(x: pivot.x - domeR * 0.35,
-                                            y: pivot.y - domeR * 0.35),
-                            startRadius: 0, endRadius: domeR * 1.7))
         }
         .frame(width: s, height: s)
     }
