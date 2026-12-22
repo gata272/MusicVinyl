@@ -30,6 +30,7 @@ struct LibraryView: View {
     @State private var searchResults: [LibraryItem] = []
     @State private var searchTask: Task<Void, Never>?
     @State private var shelfScrollOffset: CGFloat = 0
+    @Namespace private var tabPill
 
     private var viewMode: ViewMode { ViewMode(rawValue: viewModeRaw) ?? .grid }
     private var sort: Sort { Sort(rawValue: sortRaw) ?? .recent }
@@ -68,6 +69,11 @@ struct LibraryView: View {
                 topBar
                 if searching {
                     searchField
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: -6))
+                                .animation(Motion.small),
+                            removal: .opacity.animation(Motion.screenOut)
+                        ))
                 }
                 content
             }
@@ -112,15 +118,21 @@ struct LibraryView: View {
             HStack(spacing: 2) {
                 ForEach(Tab.allCases, id: \.rawValue) { t in
                     Button {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { tab = t }
+                        withAnimation(Motion.small) { tab = t }
                     } label: {
                         Text(t.rawValue)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(tab == t ? .black : .white.opacity(0.85))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 7)
-                            .background(tab == t ? Color.white : Color.clear, in: Capsule())
+                            .background {
+                                if tab == t {
+                                    Capsule().fill(Color.white)
+                                        .matchedGeometryEffect(id: "tabPill", in: tabPill)
+                                }
+                            }
                     }
+                    .buttonStyle(PressableStyle(scale: 0.97))
                 }
             }
             .padding(3)
@@ -130,18 +142,20 @@ struct LibraryView: View {
             Spacer()
 
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(searching ? Motion.screenOut : Motion.small) {
                     searching.toggle()
                     if !searching { query = ""; searchResults = [] }
                 }
             } label: {
                 Image(systemName: searching ? "xmark" : "magnifyingglass")
                     .font(.system(size: 16, weight: .medium))
+                    .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.white)
                     .frame(width: 40, height: 40)
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
             }
+            .buttonStyle(PressableStyle())
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
