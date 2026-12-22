@@ -293,6 +293,14 @@ struct LibraryView: View {
         return ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                        // 抜き出し中、隣は空いた隙間へ少し倒れ込む（参考: Spine）
+                        let pulledIndex = list.firstIndex { $0.pullKey == pulledKey }
+                        let lean: CGFloat = {
+                            guard let pulledIndex, index != pulledIndex else { return 0 }
+                            let distance = index - pulledIndex
+                            let amount: CGFloat = abs(distance) == 1 ? 7 : (abs(distance) == 2 ? 3 : 0)
+                            return distance > 0 ? -amount : amount
+                        }()
                         let itemHeight: CGFloat = 84
                         let centerY = 26 + CGFloat(index) * (itemHeight + 2)
                             + itemHeight / 2 - shelfScrollOffset
@@ -304,7 +312,9 @@ struct LibraryView: View {
                             }
                         }
                         .opacity(cellOpacity(item))
-                        .animation(Motion.small, value: pulledKey)
+                        .offset(y: lean)
+                        .rotationEffect(.degrees(Double(lean) * 0.12))
+                        .animation(.spring(response: 0.45, dampingFraction: 0.82), value: pulledKey)
                         .zIndex(item.pullKey == pulledKey ? 1000 : -abs(t) * 100) // 中央にあるものほど前面
                     }
                 }
