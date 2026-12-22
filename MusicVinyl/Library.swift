@@ -170,9 +170,6 @@ extension SpotifyClient {
         return result
     }
 
-    /// デバイスが無くて保留した再生（アプリ復帰時に再試行）
-    var pendingPlay: (item: LibraryItem, offset: Int)?
-
     func retryPendingPlay() async {
         guard let pending = pendingPlay else { return }
         pendingPlay = nil
