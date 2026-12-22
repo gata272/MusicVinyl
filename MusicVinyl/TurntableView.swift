@@ -78,10 +78,11 @@ struct TurntableView: View {
                                 let point = CGPoint(x: value.location.x + s * 0.58,
                                                     y: value.location.y)
                                 let angle = atan2(point.y - pivot.y, point.x - pivot.x)
-                                // アームレスト（83°）付近から内周の溝（約128°）まで。
-                                // 上限が小さいと針先が盤の縁（中心から0.42）に届かず、
-                                // 最接近でも0.429までしか寄れないため再生が始まらない。
-                                let clamped = min(max(angle, 1.35), 2.25)
+                                // アームレスト付近から外縁の帯の内側（約103°、
+                                // 中心から約0.85R）まで。再生時の針位置の帯と
+                                // 同じ範囲にして、乗せた位置から再生が始まる
+                                // 一貫性を保つ。
+                                let clamped = min(max(angle, 1.35), 1.80)
                                 let length = armLengthRatio * s
                                 dragNeedleRatio = CGPoint(
                                     x: (pivot.x + cos(clamped) * length) / s,
@@ -570,8 +571,9 @@ struct TurntableView: View {
             let pivot = CGPoint(x: pivotRatio.x * s, y: pivotRatio.y * s)
             let armLength = armLengthRatio * s
 
-            // 溝上の針位置（外周0.92R → 内周0.42R）
-            let grooveRadius = radius * (0.97 - 0.55 * engine.progressFraction)
+            // 溝上の針位置（外縁の帯0.95R → 0.85R）。
+            // 進行で少し内側へ動くが、ラベルには近づかない。
+            let grooveRadius = radius * (0.95 - 0.10 * engine.progressFraction)
             let groove = needlePoint(center: center, pivot: pivot,
                                      grooveRadius: grooveRadius, armLength: armLength)
             // アームレスト位置（参考どおり管は垂直。針は盤の外、シェルも枠内に収まる）
