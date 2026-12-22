@@ -160,7 +160,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.7.11;
+				MARKETING_VERSION = 2.7.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.musicvinyl;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -185,7 +185,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.7.11;
+				MARKETING_VERSION = 2.7.12;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.musicvinyl;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
