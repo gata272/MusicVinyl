@@ -7,6 +7,10 @@ struct DetailView: View {
     @ObservedObject var spotify: SpotifyClient
     var item: LibraryItem
     var onBack: () -> Void
+    /// 抜き出しアニメーション中は、飛んでいるジャケットと重ならないよう隠す
+    var hideJacket: Bool = false
+    /// ジャケットの実測フレーム（全体座標）の受け渡し先
+    var jacketBox: FrameBox? = nil
 
     @State private var tracks: [TrackRow] = []
     @State private var liked: [String: Bool] = [:]
@@ -106,6 +110,18 @@ struct DetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         )
         .shadow(color: .black.opacity(0.55), radius: 26, x: 0, y: 16)
+        .opacity(hideJacket ? 0 : 1)
+        .background {
+            if let jacketBox {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { jacketBox.frame = geo.frame(in: .global) }
+                        .onChange(of: geo.frame(in: .global)) { _, newFrame in
+                            jacketBox.frame = newFrame
+                        }
+                }
+            }
+        }
     }
 
     private var titleBlock: some View {
