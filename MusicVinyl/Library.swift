@@ -179,7 +179,7 @@ extension SpotifyClient {
             if let (devData, code) = await api("/me/player/devices"), code == 200,
                let json = try? JSONSerialization.jsonObject(with: devData) as? [String: Any],
                let devices = json["devices"] as? [[String: Any]], !devices.isEmpty {
-                await playContext(pending.item, offset: pending.offset)
+                await playContext(pending.item, offset: pending.offset, allowWake: false)
                 return
             }
         }
@@ -189,30 +189,30 @@ extension SpotifyClient {
     // MARK: - 再生開始
 
     /// アルバム/プレイリストを、指定位置の曲から再生する
-    func playContext(_ item: LibraryItem, offset: Int) async {
+    /// まずAPIで再生を試み、「再生デバイスが見つかりません」(404)の時だけ
+    /// Spotifyアプリを開いて起こし、戻ってきたら自動で再試行する
+    func playContext(_ item: LibraryItem, offset: Int, allowWake: Bool = true) async {
         let body: [String: Any] = [
             "context_uri": item.uri,
             "offset": ["position": offset],
             "position_ms": 0
         ]
         let data = try? JSONSerialization.data(withJSONObject: body)
-        // アクティブなデバイスがないと404になるため、デバイスを指定する
+        // デバイスが見えていれば指定する。見えなくても、別曲が再生中なら
+        // アクティブなデバイスでそのまま切り替えられることがあるため、
+        // 先に開くのではなく、まずAPIで試す
         var path = "/me/player/play"
-        var foundDevice = false
         if let (devData, code) = await api("/me/player/devices"), code == 200,
            let json = try? JSONSerialization.jsonObject(with: devData) as? [String: Any],
            let devices = json["devices"] as? [[String: Any]], !devices.isEmpty {
             let device = devices.first(where: { ($0["is_active"] as? Bool) == true }) ?? devices[0]
             if let deviceId = device["id"] as? String {
                 path += "?device_id=\(deviceId)"
-                foundDevice = true
             }
         }
-        if foundDevice {
-            await playerCommand(method: "PUT", path: path, body: data)
-        } else {
-            // Spotifyアプリが眠っているとデバイスが見えない。
-            // そのアルバムでSpotifyを開いて起こし、戻ってきたら自動で再試行する
+        let result = await playerCommand(method: "PUT", path: path, body: data)
+        if result == 404 && allowWake {
+            // デバイスが見つからない時だけ、そのアルバムでSpotifyを開いて起こす
             pendingPlay = (item, offset)
             status = "Spotifyを開きます。戻ると再生が始まります"
             if let url = URL(string: item.uri) {
