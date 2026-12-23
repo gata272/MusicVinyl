@@ -60,7 +60,10 @@ struct ContentView: View {
         // 表紙の辺に対する厚みの比だけを持ち、位置・角度は補間しない
         var spineSide: CGFloat // -1=左辺 +1=右辺
         var spineDepthRatio: CGFloat
-        var spineStyleMix: Double // 0=棚の帯（ぼかしジャケット＋文字） 1=飛行中の帯
+        // 背表紙の背景は棚・飛行中・戻りの全段階で同一描画
+        // （ぼかしジャケット＋黒0.45）。切り替え・クロスフェードはしない。
+        // 画像の大きさは棚の帯と同じ倍率（棚の帯幅1.13×表紙÷ShelfTiltのscale）
+        var spineBackgroundScale: CGFloat
         var spineOpacity: Double
         var subtitleOpacity: Double
         var perspective: Double // 棚の姿勢では棚と同じ0.20、飛行中は0.35
@@ -237,24 +240,26 @@ struct ContentView: View {
                         // （向き・傾きX・傾きY）から四角形を計算して描く。
                         // 位置・角度を別々に補間しないので、表紙と完全に
                         // 同じ回転をし、蝶番の辺は常に一致する。
+                        // 背表紙の背景は全段階で棚と同じ描画（ぼかし
+                        // ジャケット＋黒0.45）。以前は飛行中に灰色
+                        // グラデーションへクロスフェードしており、背景が
+                        // 急に切り替わって見えた。画像の倍率も棚の帯と
+                        // 同じにし、帯の中心に画像中心を合わせる
+                        // （SpineQuadModifier側で帯中心へ寄せる）ので、
+                        // 開始・収まりで棚の帯と絵柄まで一致する
                         ZStack {
-                            ZStack {
-                                Color.black
-                                AsyncImage(url: pull.item.imageURL) { phase in
-                                    if case .success(let image) = phase {
-                                        image.resizable().scaledToFill()
-                                    }
+                            Color.black
+                            AsyncImage(url: pull.item.imageURL) { phase in
+                                if case .success(let image) = phase {
+                                    image.resizable().scaledToFill()
                                 }
-                                .frame(width: side * 1.6, height: side * 1.6)
-                                .clipped()
-                                .blur(radius: 3)
-                                .saturation(1.25)
-                                .overlay(Color.black.opacity(0.45))
                             }
-                            .opacity(1 - pull.spineStyleMix)
-                            LinearGradient(colors: [Color(white: 0.32), Color(white: 0.10)],
-                                           startPoint: .top, endPoint: .bottom)
-                                .opacity(pull.spineStyleMix)
+                            .frame(width: side * pull.spineBackgroundScale,
+                                   height: side * pull.spineBackgroundScale)
+                            .clipped()
+                            .blur(radius: 3)
+                            .saturation(1.25)
+                            .overlay(Color.black.opacity(0.45))
                         }
                         .frame(width: side * 1.6, height: side * 1.6)
                         .modifier(SpineQuadModifier(
@@ -264,8 +269,7 @@ struct ContentView: View {
                             depthRatio: pull.spineDepthRatio,
                             perspective: pull.perspective,
                             title: pull.item.name, subtitle: pull.item.subtitle,
-                            subtitleOpacity: pull.subtitleOpacity,
-                            strokeOpacity: 0.22 * pull.spineStyleMix))
+                            subtitleOpacity: pull.subtitleOpacity))
                         .opacity(pull.spineOpacity)
                     }
                     .frame(width: side, height: side)
@@ -798,7 +802,6 @@ struct ContentView: View {
         var rotation: Double
         var tiltX: Double
         var tiltY: Double
-        var spineStyleMix: Double
         var spineOpacity: Double
         var subtitleOpacity: Double
         var perspective: Double
@@ -811,12 +814,14 @@ struct ContentView: View {
     }
 
     private func makeFlight(item: LibraryItem, pose: PullPose, isShelf: Bool,
-                            spineSide: CGFloat, spineDepthRatio: CGFloat) -> PullFlight {
+                            spineSide: CGFloat, spineDepthRatio: CGFloat,
+                            spineBackgroundScale: CGFloat) -> PullFlight {
         PullFlight(item: item, frame: pose.frame, cornerRadius: pose.cornerRadius,
                    shadowRadius: pose.shadowRadius, rotation: pose.rotation,
                    tiltX: pose.tiltX, tiltY: pose.tiltY, isShelf: isShelf,
                    spineSide: spineSide, spineDepthRatio: spineDepthRatio,
-                   spineStyleMix: pose.spineStyleMix, spineOpacity: pose.spineOpacity,
+                   spineBackgroundScale: spineBackgroundScale,
+                   spineOpacity: pose.spineOpacity,
                    subtitleOpacity: pose.subtitleOpacity,
                    perspective: pose.perspective, opacity: pose.opacity,
                    shadowOpacity: pose.shadowOpacity, shadowY: pose.shadowY,
@@ -829,7 +834,7 @@ struct ContentView: View {
     /// 一致するよう幾何から解く。補正係数で合わせると t によって
     /// 帯幅が最大約1.5ptずれ、回転中のズレとして見える。
     private func spineGeometry(source: CGRect, isShelf: Bool, t: Double)
-        -> (side: CGFloat, depthRatio: CGFloat) {
+        -> (side: CGFloat, depthRatio: CGFloat, backgroundScale: CGFloat) {
         if isShelf {
             let scale = 1 - abs(t) * 0.04
             let side = source.width * 0.90 * scale
@@ -844,9 +849,10 @@ struct ContentView: View {
                     spineSide: spineSide, depth: mid, perspective: 0.20)
                 if w < 16 * scale { lo = mid } else { hi = mid }
             }
-            return (spineSide, CGFloat((lo + hi) / 2) / max(side, 1))
+            // 背景画像の倍率は棚の帯（幅1.13×表紙、ShelfTiltのscale込み）と一致させる
+            return (spineSide, CGFloat((lo + hi) / 2) / max(side, 1), CGFloat(1.13 / scale))
         }
-        return (-1, 16 / max(source.width, 1))
+        return (-1, 16 / max(source.width, 1), 1.13)
     }
 
     private func applyPose(_ pose: PullPose) {
@@ -856,7 +862,6 @@ struct ContentView: View {
         pull?.rotation = pose.rotation
         pull?.tiltX = pose.tiltX
         pull?.tiltY = pose.tiltY
-        pull?.spineStyleMix = pose.spineStyleMix
         pull?.spineOpacity = pose.spineOpacity
         pull?.subtitleOpacity = pose.subtitleOpacity
         pull?.perspective = pose.perspective
@@ -889,7 +894,7 @@ struct ContentView: View {
                           width: side, height: side),
             cornerRadius: 0, shadowRadius: 16 * scale,
             rotation: 90, tiltX: tiltX, tiltY: 0,
-            spineStyleMix: 0, spineOpacity: 1, subtitleOpacity: 1,
+            spineOpacity: 1, subtitleOpacity: 1,
             // 透視も棚（0.20）に一致させる。飛行中の0.35のままだと
             // 手前端が約7%長く・中心が最大約6pt外へ跳ぶ（数値監査済み）
             perspective: 0.20, opacity: 1 - abs(t) * 0.20,
@@ -900,7 +905,7 @@ struct ContentView: View {
     private func gridPose(source: CGRect) -> PullPose {
         PullPose(frame: source, cornerRadius: 2, shadowRadius: 0,
                  rotation: 0, tiltX: 0, tiltY: 0,
-                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0,
+                 spineOpacity: 0, subtitleOpacity: 0,
                  perspective: 0.35, opacity: 1,
                  shadowOpacity: 0, shadowY: 0, shelfShade: 0, gloss: 0, strokeOpacity: 0)
     }
@@ -913,16 +918,24 @@ struct ContentView: View {
             : source.width * 1.3
         let rotation = isShelf ? 38.0 : -15.0
         // 棚の下半分は傾きの符号を反転した経路を通る（shelfPose参照）。
-        // 中間姿勢も同じ符号にし、表側が連続して正面を向くようにする。
-        // Y軸の傾きも符号を合わせると、上下どちらからでも同じ斜め姿勢になる
-        let tiltX = isShelf ? (t >= 0 ? 60.0 : -60.0) : -48.0
-        let tiltY = isShelf && t >= 0 ? 22.0 : -22.0
+        // 中間姿勢は開始傾きの2/3まで開いた位置にする。固定±60°だと
+        // 中央（開始±90°）では1/3開くのに対し、上部・下部
+        // （開始∓68°前後）では12%しか開かないまま向きだけ52°回り、
+        // 寝たままプロペラのように回る無理な挙動になっていた。
+        // 開始傾きに比例させると、どの位置でも第1窓で同じ割合だけ
+        // 開きながら回る。Y軸の傾きも開始傾きに比例させる
+        let startTiltX = t >= 0 ? 90 - t * 27 : -90 - t * 27
+        let tiltX = isShelf ? startTiltX * 2 / 3 : -48.0
+        let tiltY = isShelf ? (t >= 0 ? 22.0 : -22.0) * abs(startTiltX) / 90 : -22.0
+        // 上部の項目は中間姿勢が画面上端からはみ出さないよう、
+        // 中心を下限で止める（詳細位置へ向かう方向への移動になる）
+        let centerY = max(source.midY - 16, side / 2 + 12)
         return PullPose(
-            frame: CGRect(x: source.midX - side / 2, y: source.midY - side / 2 - 16,
+            frame: CGRect(x: source.midX - side / 2, y: centerY - side / 2,
                           width: side, height: side),
             cornerRadius: 6, shadowRadius: 38,
             rotation: rotation, tiltX: tiltX, tiltY: tiltY,
-            spineStyleMix: 1, spineOpacity: 1, subtitleOpacity: 0,
+            spineOpacity: 1, subtitleOpacity: 0,
             perspective: 0.35, opacity: 1,
             shadowOpacity: 0.55, shadowY: 21, shelfShade: 0, gloss: 1, strokeOpacity: 0.18)
     }
@@ -931,7 +944,7 @@ struct ContentView: View {
     private func detailPose(target: CGRect) -> PullPose {
         PullPose(frame: target, cornerRadius: 6, shadowRadius: 26,
                  rotation: 0, tiltX: 0, tiltY: 0,
-                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0,
+                 spineOpacity: 0, subtitleOpacity: 0,
                  perspective: 0.35, opacity: 1,
                  shadowOpacity: 0.55, shadowY: 16, shelfShade: 0, gloss: 1, strokeOpacity: 0)
     }
@@ -959,7 +972,8 @@ struct ContentView: View {
                                 : gridPose(source: sourceFrame)
         let spine = spineGeometry(source: sourceFrame, isShelf: isShelf, t: t)
         pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
-                          spineSide: spine.side, spineDepthRatio: spine.depthRatio)
+                          spineSide: spine.side, spineDepthRatio: spine.depthRatio,
+                          spineBackgroundScale: spine.backgroundScale)
         // 第1窓（0〜0.30秒）: 周囲がフェードアウトし、主役は斜め姿勢へ。
         // 開始姿勢は棚の実姿勢なので、瞬間移動せず連続して動き出す
         let diagonal = diagonalPose(source: sourceFrame, isShelf: isShelf,
@@ -1015,7 +1029,8 @@ struct ContentView: View {
         pull = makeFlight(item: source.item,
                           pose: detailPose(target: detailJacketBox.frame),
                           isShelf: source.isShelf,
-                          spineSide: spine.side, spineDepthRatio: spine.depthRatio)
+                          spineSide: spine.side, spineDepthRatio: spine.depthRatio,
+                          spineBackgroundScale: spine.backgroundScale)
         // 戻りは入りより速い逆再生。まず斜め姿勢へ浮き上がり、
         // 詳細の背景・文字は消え、背景を落とす
         let startPose = source.isShelf ? shelfPose(source: source.frame, t: source.t)
@@ -1151,7 +1166,6 @@ struct SpineQuadModifier: AnimatableModifier {
     var title: String
     var subtitle: String
     var subtitleOpacity: Double
-    var strokeOpacity: Double // 棚の帯には輪郭線がないので開始時は0
 
     var animatableData: AnimatablePair<Double,
         AnimatablePair<Double, AnimatablePair<Double,
@@ -1261,9 +1275,14 @@ struct SpineQuadModifier: AnimatableModifier {
         let hingeLength = hypot(hingeBottom.x - hingeTop.x,
                                 hingeBottom.y - hingeTop.y)
         let textMaxWidth = max(hingeLength - 28, 0)
+        // 背景画像の中心を帯の中心に合わせる。棚の帯は画像の
+        // 中央の帯を切り取っているので、飛行中も同じ部分が見え、
+        // 背景が帯に貼り付いたまま回る（開始・収まりで棚と一致）。
+        // 輪郭線は棚に無いので付けない
+        let box = s * 1.6
         return content
+            .offset(x: center.x - box / 2, y: center.y - box / 2)
             .clipShape(quad)
-            .overlay(quad.stroke(.white.opacity(strokeOpacity), lineWidth: 0.5))
             .overlay {
                 if textFade > 0 {
                     HStack(spacing: 6) {
