@@ -161,6 +161,8 @@ struct ContentView: View {
                 if let pull {
                     let origin = geo.frame(in: .global).origin
                     let side = pull.frame.width
+                    // 棚の下半分（背表紙が右辺）だけ陰影の向きを反転する
+                    let shadeFlipped = pull.isShelf && pull.spineSide > 0
                     // 表紙と背表紙は単一の回転行列で回る剛体として描く。
                     // 背表紙は表紙の辺（上半分は左辺、下半分は右辺）に
                     // 直角に付いた面で、位置・角度を別々に補間しない。
@@ -195,14 +197,22 @@ struct ContentView: View {
                         // 絵柄と一緒に回すと開始・収まりで棚の陰影と方向が
                         // 食い違い、急に付いたように見える。強さは姿勢
                         // パラメータで連続補間し、両端では棚・詳細と一致する
+                        // 棚の下半分は傾きの符号を反転した経路を通るため、
+                        // 陰影グラデーションの向きも反転させないと、棚では
+                        // 手前が明るいのに飛行開始の瞬間に奥が明るくなり、
+                        // 陰の付き方が正反対になって違和感が出る（数値確認済み:
+                        // t=+0.8で白端の投影位置が棚と飛行で符号反転していた）。
+                        // 反転は飛行中ずっと一定で、強さ自体は連続補間される
                         .overlay(
                             LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
-                                           startPoint: .top, endPoint: .bottom)
+                                           startPoint: shadeFlipped ? .bottom : .top,
+                                           endPoint: shadeFlipped ? .top : .bottom)
                                 .opacity(pull.shelfShade)
                         )
                         .overlay(
                             LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                                           startPoint: shadeFlipped ? .bottomLeading : .topLeading,
+                                           endPoint: shadeFlipped ? .topTrailing : .bottomTrailing)
                                 .opacity(pull.shelfShade)
                         )
                         .overlay(
@@ -1245,6 +1255,12 @@ struct SpineQuadModifier: AnimatableModifier {
                              y: (hingeMid.y + outerMid.y) / 2)
         // 帯の幅で文字をオン/オフせず、幅に応じて連続的にフェードする
         let textFade = min(max((bandWidth - 4) / 6, 0), 1)
+        // 文字の最大幅は蝶番の辺（=表紙の辺）の投影長で固定する。
+        // fixedSizeのまま長いタイトルを出すと文字が帯からはみ出し、
+        // 回転時に背表紙自体が伸びて見える。帯の中で切り詰める
+        let hingeLength = hypot(hingeBottom.x - hingeTop.x,
+                                hingeBottom.y - hingeTop.y)
+        let textMaxWidth = max(hingeLength - 28, 0)
         return content
             .clipShape(quad)
             .overlay(quad.stroke(.white.opacity(strokeOpacity), lineWidth: 0.5))
@@ -1254,17 +1270,22 @@ struct SpineQuadModifier: AnimatableModifier {
                         Text(title)
                             .font(.system(size: 10, weight: .bold))
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .layoutPriority(1)
                         Text(subtitle)
                             .font(.system(size: 10))
                             .lineLimit(1)
+                            .truncationMode(.tail)
                             .opacity(subtitleOpacity)
                     }
                     .foregroundStyle(.white.opacity(0.95 * textFade))
-                    .fixedSize()
+                    .frame(width: textMaxWidth)
                     .rotationEffect(.degrees(textAngle))
                     .position(center)
                 }
             }
+            // 文字も帯の四角形の外へはみ出さないよう最後に切り取る
+            .clipShape(quad)
     }
 }
 
