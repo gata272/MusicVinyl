@@ -377,10 +377,13 @@ struct LibraryView: View {
                     Text(item.name)
                         .font(.system(size: 10, weight: .bold))
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
                     Text(item.subtitle)
                         .font(.system(size: 10))
                         .opacity(0.85)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(.white)
