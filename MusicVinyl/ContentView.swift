@@ -810,7 +810,7 @@ struct ContentView: View {
                    subtitleOpacity: pose.subtitleOpacity,
                    perspective: pose.perspective, opacity: pose.opacity,
                    shadowOpacity: pose.shadowOpacity, shadowY: pose.shadowY,
-                   shelfShade: pose.shelfShade, gloss: pose.gloss, strokeOpacity: pose.strokeOpacity)
+                   shelfShade: pose.shelfShade, strokeOpacity: pose.strokeOpacity, gloss: pose.gloss)
     }
 
     /// 背表紙が付いている辺と厚み比。棚の上半分は左辺、下半分は右辺
