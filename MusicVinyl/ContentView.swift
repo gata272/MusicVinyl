@@ -77,6 +77,10 @@ struct ContentView: View {
     @State private var pull: PullFlight?
     @State private var pullDim: Double = 0
     @State private var pulledKey: String?
+    /// 飛行ジャケットと入れ替えた後にだけ棚側の主役を隠す。
+    /// タップ直後に隠すと、周囲のフェードと一緒に棚側が薄れながら
+    /// 残り、黒い板が先に回るように見える
+    @State private var pullHideSource = false
     /// 周囲と文字を消すかどうか。戻りでは主役より先に周囲を戻す
     @State private var pullFadeOthers = false
     @State private var detailJacketHidden = false
@@ -103,7 +107,7 @@ struct ContentView: View {
 
                 LibraryView(spotify: spotify, onSelect: { item, frame, isShelf, t in
                     pullOut(item: item, sourceFrame: frame, isShelf: isShelf, t: t)
-                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers)
+                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers, hidePulled: pullHideSource)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .library || pull != nil ? 1 : 0)
@@ -178,7 +182,8 @@ struct ContentView: View {
                                 image.resizable().scaledToFill()
                             default:
                                 ZStack {
-                                    Color(white: 0.2)
+                                    // 画像は棚で表示済み。暗い板を先に出さない
+                                    Color.clear
                                     Image(systemName: "opticaldisc")
                                         .foregroundStyle(.white.opacity(0.4))
                                 }
@@ -933,11 +938,11 @@ struct ContentView: View {
         return PullPose(
             frame: CGRect(x: source.midX - side / 2, y: centerY - side / 2,
                           width: side, height: side),
-            cornerRadius: 6, shadowRadius: 38,
+            cornerRadius: 6, shadowRadius: 24,
             rotation: rotation, tiltX: tiltX, tiltY: tiltY,
             spineOpacity: 1, subtitleOpacity: 0,
             perspective: 0.35, opacity: 1,
-            shadowOpacity: 0.55, shadowY: 21, shelfShade: 0, gloss: 1, strokeOpacity: 0.18)
+            shadowOpacity: 0.45, shadowY: 14, shelfShade: 0, gloss: 1, strokeOpacity: 0.18)
     }
 
     /// 詳細ジャケット位置に収まった姿勢
@@ -965,26 +970,41 @@ struct ContentView: View {
         selectedItem = item
         detailJacketHidden = true
         detailReveal = 0
-        // 主役の元位置はアニメーションなしで即座に空ける。
-        // フェードさせると飛行ジャケットと二重に見える
+        // まず周囲だけをフェードアウトし、主役は棚の姿勢・前後関係の
+        // まま残す。タップ直後に飛行レイヤー（常に最前面）へ入れ替えると、
+        // 上端の項目が中央寄りの項目より突然前面に来て、棚側の項目も
+        // フェードしながら黒い板のように後ろに残って見えた。
+        // 周囲が消えてから同じ姿勢で入れ替えれば、前後も見た目も跳ばない
         pulledKey = item.pullKey
+        pullHideSource = false
         let startPose = isShelf ? shelfPose(source: sourceFrame, t: t)
                                 : gridPose(source: sourceFrame)
         let spine = spineGeometry(source: sourceFrame, isShelf: isShelf, t: t)
-        pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
-                          spineSide: spine.side, spineDepthRatio: spine.depthRatio,
-                          spineBackgroundScale: spine.backgroundScale)
-        // 第1窓（0〜0.30秒）: 周囲がフェードアウトし、主役は斜め姿勢へ。
-        // 開始姿勢は棚の実姿勢なので、瞬間移動せず連続して動き出す
         let diagonal = diagonalPose(source: sourceFrame, isShelf: isShelf,
                                     startSide: startPose.frame.width, t: t)
-        withAnimation(.easeOut(duration: 0.30)) {
+        withAnimation(.easeOut(duration: 0.22)) {
             pullFadeOthers = true
             pullDim = 0.55
-            applyPose(diagonal)
         }
         Task { @MainActor in
-            // 第2窓（0.20秒〜）: 回転を正面まで続けながら詳細位置へ収まる。
+            try? await Task.sleep(nanoseconds: 170_000_000)
+            guard generation == pullGeneration, pull == nil else { return }
+            // 周囲がほぼ消えた時点で、棚の実姿勢のまま飛行ジャケットと
+            // 入れ替える（アニメーションなし）。開始姿勢は棚と一致する
+            var swap = Transaction()
+            swap.disablesAnimations = true
+            withTransaction(swap) {
+                pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
+                                  spineSide: spine.side,
+                                  spineDepthRatio: spine.depthRatio,
+                                  spineBackgroundScale: spine.backgroundScale)
+                pullHideSource = true
+            }
+            // 第1窓: 主役が斜め姿勢へ浮き上がる
+            withAnimation(.easeOut(duration: 0.30)) {
+                applyPose(diagonal)
+            }
+            // 第2窓: 回転を正面まで続けながら詳細位置へ収まる。
             // 詳細画面はジャケット到着まで出さない（背景・文字は到着直前に
             // フェードイン）。受け渡しはスプリング完了時に行い、二重に見せない
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -1016,6 +1036,7 @@ struct ContentView: View {
               let selectedItem, selectedItem.pullKey == source.item.pullKey,
               detailJacketBox.frame != .zero else {
             pulledKey = nil
+            pullHideSource = false
             pullFadeOthers = false
             detailJacketHidden = false
             go(to: .library)
@@ -1024,6 +1045,7 @@ struct ContentView: View {
         pullGeneration += 1
         let generation = pullGeneration
         detailJacketHidden = true
+        pullHideSource = true
         let spine = spineGeometry(source: source.frame, isShelf: source.isShelf,
                                   t: source.t)
         pull = makeFlight(item: source.item,
@@ -1045,12 +1067,13 @@ struct ContentView: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard generation == pullGeneration, pull != nil else { return }
-            // 棚の実姿勢へ収まりながら、周囲がフェードインする。
-            // 収まり切ってから元位置の項目と入れ替える（二重・瞬間移動なし）
+            // 棚の実姿勢へ収まる間、周囲は消したままにする。
+            // 収まり切って棚本来の前後関係に戻してから周囲を
+            // フェードインすれば、中央寄りの項目が突然前面に
+            // 来る瞬間移動が起きない
             withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
                 applyPose(startPose)
                 pullDim = 0
-                pullFadeOthers = false
             } completion: {
                 guard generation == pullGeneration else { return }
                 var transaction = Transaction()
@@ -1058,8 +1081,12 @@ struct ContentView: View {
                 withTransaction(transaction) {
                     pull = nil
                     pulledKey = nil
+                    pullHideSource = false
                     detailJacketHidden = false
                     screen = .library
+                }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    pullFadeOthers = false
                 }
             }
         }
