@@ -1148,12 +1148,12 @@ struct SpineQuadModifier: AnimatableModifier {
         if textAngle < -90 { textAngle += 180 }
         let center = CGPoint(x: (hingeMid.x + outerMid.x) / 2,
                              y: (hingeMid.y + outerMid.y) / 2)
+        // 帯の幅で文字をオン/オフせず、幅に応じて連続的にフェードする
+        let textFade = min(max((bandWidth - 4) / 6, 0), 1)
         return content
             .clipShape(quad)
             .overlay(quad.stroke(.white.opacity(strokeOpacity), lineWidth: 0.5))
             .overlay {
-                // 帯の幅で文字をオン/オフせず、幅に応じて連続的にフェードする
-                let textFade = min(max((bandWidth - 4) / 6, 0), 1)
                 if textFade > 0 {
                     HStack(spacing: 6) {
                         Text(title)
