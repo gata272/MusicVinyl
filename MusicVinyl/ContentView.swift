@@ -1022,6 +1022,20 @@ struct ContentView: View {
         }
         pullGeneration += 1
         let generation = pullGeneration
+        // 画面端のアルバムは棚本来の前後関係では中央寄りの項目より
+        // 後ろにあるため、飛行レイヤー（最前面）から収まった瞬間に
+        // 他のアルバムが上に来て前後が跳ぶ。戻りアニメーションの
+        // 間ずっと周囲を消しておき、収まって前後関係が棚本来の
+        // 順序に戻ってから周囲を戻す。ライブラリが表示される前に
+        // アニメーションなしで消しておく（周囲が一瞬見えないように）
+        let fadeForEdgeReturn = source.isShelf && abs(source.t) > 0.45
+        if fadeForEdgeReturn {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                pullFadeOthers = true
+            }
+        }
         detailJacketHidden = true
         let spine = spineGeometry(source: source.frame, isShelf: source.isShelf,
                                   t: source.t)
@@ -1031,16 +1045,12 @@ struct ContentView: View {
                           spineSide: spine.side, spineDepthRatio: spine.depthRatio,
                           spineBackgroundScale: spine.backgroundScale)
         // 戻りは入りより速い逆再生。まず斜め姿勢へ浮き上がり、
-        // 詳細の背景・文字は消える。周囲は表示したまま戻す
+        // 詳細の背景・文字は消える。中央寄りは周囲を表示したまま
+        // 戻し、画面端寄りは戻りの間ずっと周囲を消しておく
         let startPose = source.isShelf ? shelfPose(source: source.frame, t: source.t)
                                        : gridPose(source: source.frame)
         let diagonal = diagonalPose(source: source.frame, isShelf: source.isShelf,
                                     startSide: startPose.frame.width, t: source.t)
-        // 画面端のアルバムは棚本来の前後関係では中央寄りの項目より
-        // 後ろにあるため、飛行レイヤー（最前面）から収まった瞬間に
-        // 他のアルバムが上に来て前後が跳ぶ。その部分だけ、収まる
-        // 間だけ周囲を消し、収まってから戻す
-        let fadeForEdgeReturn = source.isShelf && abs(source.t) > 0.45
         withAnimation(.easeOut(duration: 0.18)) {
             applyPose(diagonal)
             detailReveal = 0
@@ -1048,11 +1058,6 @@ struct ContentView: View {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard generation == pullGeneration, pull != nil else { return }
-            if fadeForEdgeReturn {
-                withAnimation(.easeOut(duration: 0.25)) {
-                    pullFadeOthers = true
-                }
-            }
             // 棚の実姿勢へ収まる。収まり切ってから元位置の項目と
             // 入れ替える（二重・瞬間移動なし）
             withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
