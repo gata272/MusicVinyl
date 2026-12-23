@@ -573,7 +573,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
                             .font(.body.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.95 * textFade))
+                            .foregroundStyle(.white.opacity(0.95))
                             .lineLimit(1)
                         if index + 1 < lines.count {
                             Text(lines[index + 1].text)
@@ -1164,7 +1164,7 @@ struct SpineQuadModifier: AnimatableModifier {
                             .lineLimit(1)
                             .opacity(subtitleOpacity)
                     }
-                    .foregroundStyle(.white.opacity(0.95))
+                    .foregroundStyle(.white.opacity(0.95 * textFade))
                     .fixedSize()
                     .rotationEffect(.degrees(textAngle))
                     .position(center)
