@@ -5,8 +5,9 @@ import SwiftUI
 struct LibraryView: View {
     @ObservedObject var spotify: SpotifyClient
     /// タップした項目と、その実測フレーム（全体座標）、棚表示かどうか、
-    /// 棚での姿勢を決める中心からの距離 t（-1上〜+1下。グリッドでは0）
-    var onSelect: (LibraryItem, CGRect, Bool, Double) -> Void
+    /// 棚での姿勢を決める中心からの距離 t（-1上/左〜+1下/右。グリッドでは0）、
+    /// 横向き棚かどうか
+    var onSelect: (LibraryItem, CGRect, Bool, Double, Bool) -> Void
     var onOpenSettings: () -> Void
     /// 抜き出し中の項目キー。主役の元位置は空ける
     var pulledKey: String? = nil
@@ -36,6 +37,9 @@ struct LibraryView: View {
     @State private var searchResults: [LibraryItem] = []
     @State private var searchTask: Task<Void, Never>?
     @State private var shelfScrollOffset: CGFloat = 0
+    /// 画面中央にある棚項目の番号。縦棚⇔横棚の切替で位置を保つ
+    @State private var shelfCenterIndex = 0
+    @State private var pendingCenterScroll = false
     @Namespace private var tabPill
 
     private var viewMode: ViewMode { ViewMode(rawValue: viewModeRaw) ?? .grid }
@@ -265,7 +269,7 @@ struct LibraryView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 2)], spacing: 2) {
                 ForEach(list) { item in
-                    PullSource { frame in onSelect(item, frame, false, 0) } content: {
+                    PullSource { frame in onSelect(item, frame, false, 0, false) } content: {
                         jacketImage(item)
                             .aspectRatio(1, contentMode: .fit)
                     }
@@ -283,9 +287,21 @@ struct LibraryView: View {
 
     private func shelf(_ list: [LibraryItem]) -> some View {
         GeometryReader { geo in
-            // 広い画面（iPad・横向き）は背表紙の横並び、
-            // スマホ縦画面はジャケットの縦積み
-            shelfVertical(list, geo: geo)
+            // 縦横比が横に長い画面（iPhone横画面・iPad横向き等）は
+            // アルバムが左右に並ぶ横向き棚、縦長画面は従来の縦棚
+            let horizontal = geo.size.width > geo.size.height
+            Group {
+                if horizontal {
+                    shelfHorizontal(list, geo: geo)
+                } else {
+                    shelfVertical(list, geo: geo)
+                }
+            }
+            .onChange(of: horizontal) { _, _ in
+                // 回転・リサイズで棚の向きが変わったら、
+                // 中央のアルバムが大きくずれないよう同じ項目へ寄せる
+                pendingCenterScroll = true
+            }
         }
     }
 
@@ -293,7 +309,8 @@ struct LibraryView: View {
         // 参考画像: 黒背景にジャケットの板が積まれ、背表紙は上辺にあって
         // ジャケット色に染まり、スクロール位置で傾きが変わる。
         let width = min(geo.size.width * 0.76, geo.size.height * 0.95, 640)
-        return ScrollView(showsIndicators: false) {
+        return ScrollViewReader { proxy in
+          ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                         let itemHeight: CGFloat = 84
@@ -301,7 +318,7 @@ struct LibraryView: View {
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
-                        PullSource { frame in onSelect(item, frame, true, t) } content: {
+                        PullSource { frame in onSelect(item, frame, true, t, false) } content: {
                             ShelfTilt(t: t) {
                                 shelfItem(item, width: width, t: t)
                             }
@@ -310,6 +327,7 @@ struct LibraryView: View {
                         .animation(.easeOut(duration: 0.25), value: fadeOthers)
                         .animation(nil, value: pulledKey)
                         .zIndex(-abs(t) * 100) // 中央にあるものほど前面（主役も棚本来の順序）
+                        .id(index)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -320,8 +338,20 @@ struct LibraryView: View {
                 scrollGeo.visibleRect.minY
             } action: { _, newValue in
                 shelfScrollOffset = newValue
+                // 中央の項目番号を記録（横棚へ切り替わった時に使う）
+                let idx = Int(((newValue + geo.size.height / 2 - 26 - 42) / 86).rounded())
+                let clamped = min(max(idx, 0), max(list.count - 1, 0))
+                if clamped != shelfCenterIndex { shelfCenterIndex = clamped }
             }
             .refreshable { await reload() }
+            .onAppear {
+                if pendingCenterScroll {
+                    pendingCenterScroll = false
+                    proxy.scrollTo(min(shelfCenterIndex, max(list.count - 1, 0)),
+                                   anchor: .center)
+                }
+            }
+        }
     }
 
     /// 棚の1枚。ジャケット面と背表紙は直角の2面として描く。
@@ -396,43 +426,150 @@ struct LibraryView: View {
         .contentShape(Rectangle())
     }
 
-    /// 背表紙が横に並ぶ棚（広い画面用）。参考動画のように
-    /// ジャケットが立って、細い帯として並ぶ。
+    /// 横向き棚（横長画面用）。縦棚を90°回した形で、アルバムが
+    /// 左右に並んで左右スクロールし、中央が最前面、背表紙は縦の帯。
+    /// tは中央からの距離（-1左〜+1右）。左半分は表紙の左辺に、
+    /// 右半分は右辺に背表紙が付き、中央では背表紙だけ読める。
     private func shelfHorizontal(_ list: [LibraryItem], geo: GeometryProxy) -> some View {
-        let size = min(geo.size.height * 0.60, 380)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .bottom, spacing: -size * 0.66) {
+        // 項目の高さ。表紙はその0.90倍（縦棚の幅に対する比と同じ）
+        let height = min(geo.size.height * 0.92, 640)
+        let itemWidth: CGFloat = 84
+        // 最初と最後の項目も中央に来られるよう、両端に余白を取る
+        let endPad = max(geo.size.width / 2 - itemWidth / 2, 26)
+        return ScrollViewReader { proxy in
+          ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 2) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
-                    PullSource { frame in onSelect(item, frame, true, 0) } content: {
-                        shelfSpineItem(item, size: size)
+                    let centerX = endPad + CGFloat(index) * (itemWidth + 2)
+                        + itemWidth / 2 - shelfScrollOffset
+                    let half = max(geo.size.width / 2, 1)
+                    let t = max(-1, min(1, Double((centerX - half) / half)))
+                    PullSource { frame in onSelect(item, frame, true, t, true) } content: {
+                        ShelfTilt(t: t, horizontal: true) {
+                            shelfItemHorizontal(item, height: height, t: t)
+                        }
                     }
                     .opacity(cellOpacity(item))
                     .animation(.easeOut(duration: 0.25), value: fadeOthers)
                     .animation(nil, value: pulledKey)
-                    .zIndex(Double(list.count - index))
+                    .zIndex(-abs(t) * 100) // 中央にあるものほど前面
+                    .id(index)
                 }
             }
-            .padding(.horizontal, 44)
-            .frame(height: geo.size.height, alignment: .bottom)
-            .padding(.bottom, 92)
+            .frame(height: geo.size.height)
+            .offset(y: -20) // ミニプレイヤーに重ならないよう少し上げる
+            .padding(.leading, endPad)
+            .padding(.trailing, endPad)
+          }
+          .onScrollGeometryChange(for: CGFloat.self) { scrollGeo in
+              scrollGeo.visibleRect.minX
+          } action: { _, newValue in
+              shelfScrollOffset = newValue
+              let idx = Int(((newValue + geo.size.width / 2 - endPad - itemWidth / 2)
+                             / (itemWidth + 2)).rounded())
+              let clamped = min(max(idx, 0), max(list.count - 1, 0))
+              if clamped != shelfCenterIndex { shelfCenterIndex = clamped }
+          }
+          .refreshable { await reload() }
+          .onAppear {
+              if pendingCenterScroll {
+                  pendingCenterScroll = false
+                  proxy.scrollTo(min(shelfCenterIndex, max(list.count - 1, 0)),
+                                 anchor: .center)
+              }
+          }
         }
     }
 
-    private func shelfSpineItem(_ item: LibraryItem, size: CGFloat) -> some View {
-        jacketImage(item)
-            .frame(width: size, height: size)
-            .overlay(
-                LinearGradient(colors: [.black.opacity(0.45), .clear, .white.opacity(0.14)],
-                               startPoint: .leading, endPoint: .trailing)
-            )
-            .overlay(alignment: .leading) {
-                Rectangle().fill(.white.opacity(0.25)).frame(width: 1)
+    /// 横向き棚の1枚。縦棚の shelfItem を軸入れ替えしたもの。
+    /// 表紙はY軸回転で寝て（左半分 90+27t、右半分 -90+27t）、
+    /// 背表紙は縦の帯として表紙の辺（左半分は左辺、右半分は右辺）に付く。
+    /// 飛行開始姿勢（ContentView.shelfPose の横向き版）と
+    /// 陰影・帯の位置・幅まで一致させる（タップで跳ばないため）。
+    private func shelfItemHorizontal(_ item: LibraryItem, height: CGFloat, t: Double) -> some View {
+        let faceSize = height * 0.90
+        let scale = 1 - abs(t) * 0.04 // ShelfTilt
+        let side = faceSize * scale
+        let tilt = abs(t) * 27 * Double.pi / 180
+        let spineLength = faceSize * 1.13 // 常に同じ長さ
+        let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (8 + 9 * sin(tilt))
+        let tiltY = t < 0 ? 90 + t * 27 : -90 + t * 27
+        let spineSide: CGFloat = t >= 0 ? 1 : -1
+        // 背表紙帯の中心を、飛行側の帯（表紙と同じ回転行列で投影した
+        // 四角形）の中心と一致させる。厚みは帯幅が16×scaleになるよう
+        // 幾何から解く（ContentView.spineGeometry の横向き版と同じ計算）
+        var lo = 0.0, hi = 64.0
+        for _ in 0..<40 {
+            let mid = (lo + hi) / 2
+            let w = SpineQuadModifier.bandWidth(
+                rotation: 0, tiltX: 0, tiltY: tiltY, side: side,
+                spineSide: spineSide, depth: mid, perspective: 0.20)
+            if w < 16 * scale { lo = mid } else { hi = mid }
+        }
+        let bandCenter = SpineQuadModifier.bandCenterOffset(
+            rotation: 0, tiltX: 0, tiltY: tiltY, side: side,
+            spineSide: spineSide, depth: (lo + hi) / 2, perspective: 0.20)
+        let spineOffset = faceOffset + bandCenter.x / scale
+        // 帯の面は表紙と直角なので、Y軸に27tだけ傾く。
+        // 投影幅が16になるよう幅を割っておく
+        let spineWidth = 16 / cos(tilt)
+        return ZStack {
+            // ジャケット面（絵柄は正立したままY軸で寝る）
+            jacketImage(item)
+                .frame(width: faceSize, height: faceSize)
+                .overlay(
+                    LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
+                                   startPoint: t < 0 ? .leading : .trailing,
+                                   endPoint: t < 0 ? .trailing : .leading)
+                )
+                .overlay(
+                    LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
+                                   startPoint: t < 0 ? .topLeading : .topTrailing,
+                                   endPoint: t < 0 ? .bottomTrailing : .bottomLeading)
+                )
+                .rotation3DEffect(.degrees(tiltY), axis: (x: 0, y: 1, z: 0),
+                                  anchor: .center, perspective: 0.20)
+                .offset(x: faceOffset)
+                .shadow(color: .black.opacity(0.6), radius: 16, y: 12)
+
+            // 背表紙（縦の帯。背景は飛行中も同じ描画）
+            ZStack {
+                Color.black
+                jacketImage(item)
+                    .frame(width: spineWidth, height: spineLength)
+                    .clipped()
+                    .blur(radius: 3)
+                    .saturation(1.25)
+                    .overlay(Color.black.opacity(0.45))
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    Text(item.name)
+                        .font(.system(size: 10, weight: .bold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(1)
+                    Text(item.subtitle)
+                        .font(.system(size: 10))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                .frame(width: max(spineLength - 28, 0))
+                .rotationEffect(.degrees(-90))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-            .shadow(color: .black.opacity(0.6), radius: 16, x: 8, y: 12)
-            .rotation3DEffect(.degrees(-71), axis: (x: 0, y: 1, z: 0), perspective: 0.20)
-            .frame(width: size, height: size)
-            .contentShape(Rectangle())
+            .frame(width: spineWidth, height: spineLength)
+            .clipped()
+            .rotation3DEffect(.degrees(t * 27), axis: (x: 0, y: 1, z: 0),
+                              anchor: .center, perspective: 0.20)
+            .offset(x: spineOffset)
+            .zIndex(2)
+        }
+        .frame(width: 84, height: height)
+        .contentShape(Rectangle())
     }
 
     /// 抜き出し中、主役の元位置は空ける。周囲は画面端の戻り時だけ消える
@@ -473,11 +610,14 @@ struct LibraryView: View {
 /// 中央で最も寝て（真横に近く）、上では下面、下では上面が見える。
 struct ShelfTilt<Content: View>: View {
     var t: Double
+    /// 横向き棚では中央からのずれを横方向に取る
+    var horizontal: Bool = false
     @ViewBuilder var content: Content
 
     var body: some View {
         content
-            .offset(y: -t * 10)
+            .offset(x: horizontal ? -t * 10 : 0,
+                    y: horizontal ? 0 : -t * 10)
             .scaleEffect(1 - abs(t) * 0.04)
             .opacity(1 - abs(t) * 0.20)
     }
