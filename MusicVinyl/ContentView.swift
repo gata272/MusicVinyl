@@ -63,6 +63,12 @@ struct ContentView: View {
         var spineStyleMix: Double // 0=棚の帯（ぼかしジャケット＋文字） 1=飛行中の帯
         var spineOpacity: Double
         var subtitleOpacity: Double
+        var perspective: Double // 棚の姿勢では棚と同じ0.20、飛行中は0.35
+        var opacity: Double // ShelfTiltの不透明度（中央から離れるほど薄い）
+        var shadowOpacity: Double
+        var shadowY: CGFloat
+        var shelfShade: Double // 棚の陰影グラデーションの強さ（棚=1、飛行・詳細=0）
+        var gloss: Double // 飛行・詳細の光沢と面の暗さの強さ（棚・グリッド=0、飛行・詳細=1）
     }
     @State private var pull: PullFlight?
     @State private var pullDim: Double = 0
@@ -189,8 +195,10 @@ struct ContentView: View {
                             tiltY: pull.tiltY, side: side,
                             spineSide: pull.spineSide,
                             depthRatio: pull.spineDepthRatio,
+                            perspective: pull.perspective,
                             title: pull.item.name, subtitle: pull.item.subtitle,
-                            subtitleOpacity: pull.subtitleOpacity))
+                            subtitleOpacity: pull.subtitleOpacity,
+                            strokeOpacity: 0.22 * pull.spineStyleMix))
                         .opacity(pull.spineOpacity)
 
                         // ジャケット面。棚では絵柄自体が横向き（下端が左）から
@@ -209,12 +217,26 @@ struct ContentView: View {
                         }
                         .frame(width: side, height: side)
                         .clipped()
+                        // 陰影はオン/オフで切り替えず、姿勢パラメータで連続補間する。
+                        // 開始時は棚の陰影（shelfShade=1）そのままで、飛行中に
+                        // 光沢（gloss）へ滑らかに移り、詳細の光沢と一致して収まる
+                        .overlay(
+                            LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
+                                           startPoint: .top, endPoint: .bottom)
+                                .opacity(pull.shelfShade)
+                        )
+                        .overlay(
+                            LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing)
+                                .opacity(pull.shelfShade)
+                        )
                         .overlay(
                             LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
                                            startPoint: .topLeading, endPoint: .center)
+                                .opacity(pull.gloss)
                         )
                         // 寝ている間は面が暗く、正面を向くにつれて明るくなる
-                        .overlay(Color.black.opacity(0.22 * abs(sin(pull.tiltX * .pi / 180))))
+                        .overlay(Color.black.opacity(0.22 * pull.gloss * abs(sin(pull.tiltX * .pi / 180))))
                         .clipShape(RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous)
@@ -224,13 +246,14 @@ struct ContentView: View {
                         // 同じ回転行列で計算される
                         .rotationEffect(.degrees(pull.rotation))
                         .rotation3DEffect(.degrees(pull.tiltX), axis: (x: 1, y: 0, z: 0),
-                                          anchor: .center, perspective: 0.35)
+                                          anchor: .center, perspective: pull.perspective)
                         .rotation3DEffect(.degrees(pull.tiltY), axis: (x: 0, y: 1, z: 0),
-                                          anchor: .center, perspective: 0.35)
+                                          anchor: .center, perspective: pull.perspective)
                     }
                     .frame(width: side, height: side)
-                    .shadow(color: .black.opacity(0.55), radius: pull.shadowRadius,
-                            y: pull.shadowRadius * 0.55)
+                    .opacity(pull.opacity)
+                    .shadow(color: .black.opacity(pull.shadowOpacity), radius: pull.shadowRadius,
+                            y: pull.shadowY)
                     .position(x: pull.frame.midX - origin.x,
                               y: pull.frame.midY - origin.y)
                     .allowsHitTesting(false)
@@ -550,7 +573,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
                             .font(.body.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.95))
+                            .foregroundStyle(.white.opacity(0.95 * textFade))
                             .lineLimit(1)
                         if index + 1 < lines.count {
                             Text(lines[index + 1].text)
@@ -762,6 +785,12 @@ struct ContentView: View {
         var spineStyleMix: Double
         var spineOpacity: Double
         var subtitleOpacity: Double
+        var perspective: Double
+        var opacity: Double
+        var shadowOpacity: Double
+        var shadowY: CGFloat
+        var shelfShade: Double
+        var gloss: Double
     }
 
     private func makeFlight(item: LibraryItem, pose: PullPose, isShelf: Bool,
@@ -771,16 +800,21 @@ struct ContentView: View {
                    tiltX: pose.tiltX, tiltY: pose.tiltY, isShelf: isShelf,
                    spineSide: spineSide, spineDepthRatio: spineDepthRatio,
                    spineStyleMix: pose.spineStyleMix, spineOpacity: pose.spineOpacity,
-                   subtitleOpacity: pose.subtitleOpacity)
+                   subtitleOpacity: pose.subtitleOpacity,
+                   perspective: pose.perspective, opacity: pose.opacity,
+                   shadowOpacity: pose.shadowOpacity, shadowY: pose.shadowY,
+                   shelfShade: pose.shelfShade, gloss: pose.gloss)
     }
 
     /// 背表紙が付いている辺と厚み比。棚の上半分は左辺、下半分は右辺
-    /// （中央で表紙が裏返る棚の描画に合わせる）。厚みは棚の帯の高さ16を
-    /// 表紙の辺で割った比で、飛行中も辺に比例して一定に保つ（剛体）。
+    /// （中央で表紙が裏返る棚の描画に合わせる）。厚みは飛行中も辺に
+    /// 比例して一定に保つ（剛体）。棚の帯は高さ16の平面だが、飛行側の
+    /// 帯は手前端の透視（perspective 0.20で約1.11倍）で厚く投影される
+    /// ため、物理的な厚みは16×0.90として開始時の見かけを一致させる。
     private func spineGeometry(source: CGRect, isShelf: Bool, t: Double)
         -> (side: CGFloat, depthRatio: CGFloat) {
         if isShelf {
-            return (t >= 0 ? 1 : -1, 16 / max(source.width * 0.90, 1))
+            return (t >= 0 ? 1 : -1, 16 * 0.90 / max(source.width * 0.90, 1))
         }
         return (-1, 16 / max(source.width, 1))
     }
@@ -795,6 +829,12 @@ struct ContentView: View {
         pull?.spineStyleMix = pose.spineStyleMix
         pull?.spineOpacity = pose.spineOpacity
         pull?.subtitleOpacity = pose.subtitleOpacity
+        pull?.perspective = pose.perspective
+        pull?.opacity = pose.opacity
+        pull?.shadowOpacity = pose.shadowOpacity
+        pull?.shadowY = pose.shadowY
+        pull?.shelfShade = pose.shelfShade
+        pull?.gloss = pose.gloss
     }
 
     /// 棚での実際の姿勢（LibraryView.shelfItem + ShelfTilt と同じ計算）。
@@ -806,7 +846,7 @@ struct ContentView: View {
         let side = faceSize * scale
         let tiltDeg = abs(t) * 27
         let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (8 + 9 * sin(tiltDeg * .pi / 180))
-        let centerY = source.midY - t * 10 + faceOffset * scale
+        let centerY = source.midY + (faceOffset - t * 10) * scale // ShelfTiltのoffset→scale順
         // 傾きの符号は中央を境に反転させる。上半分は -90-27t、
         // 下半分は +90-27t。どちらも棚の投影（四隅の位置）は実姿勢と
         // 一致するが、下半分で -90-27t のまま回すと傾きが -90° を超えて
@@ -818,14 +858,20 @@ struct ContentView: View {
                           width: side, height: side),
             cornerRadius: 2, shadowRadius: 16 * scale,
             rotation: 90, tiltX: tiltX, tiltY: 0,
-            spineStyleMix: 0, spineOpacity: 1, subtitleOpacity: 1)
+            spineStyleMix: 0, spineOpacity: 1, subtitleOpacity: 1,
+            // 透視も棚（0.20）に一致させる。飛行中の0.35のままだと
+            // 手前端が約7%長く・中心が最大約6pt外へ跳ぶ（数値監査済み）
+            perspective: 0.20, opacity: 1 - abs(t) * 0.20,
+            shadowOpacity: 0.6, shadowY: 12 * scale, shelfShade: 1, gloss: 0)
     }
 
     /// グリッドでの実際の姿勢（セルそのまま、背表紙はまだ無い）
     private func gridPose(source: CGRect) -> PullPose {
-        PullPose(frame: source, cornerRadius: 2, shadowRadius: 8,
+        PullPose(frame: source, cornerRadius: 2, shadowRadius: 0,
                  rotation: 0, tiltX: 0, tiltY: 0,
-                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0)
+                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0,
+                 perspective: 0.35, opacity: 1,
+                 shadowOpacity: 0, shadowY: 0, shelfShade: 0, gloss: 0)
     }
 
     /// 手前に浮き出した斜めの中間姿勢
@@ -845,14 +891,18 @@ struct ContentView: View {
                           width: side, height: side),
             cornerRadius: 6, shadowRadius: 38,
             rotation: rotation, tiltX: tiltX, tiltY: tiltY,
-            spineStyleMix: 1, spineOpacity: 1, subtitleOpacity: 0)
+            spineStyleMix: 1, spineOpacity: 1, subtitleOpacity: 0,
+            perspective: 0.35, opacity: 1,
+            shadowOpacity: 0.55, shadowY: 21, shelfShade: 0, gloss: 1)
     }
 
     /// 詳細ジャケット位置に収まった姿勢
     private func detailPose(target: CGRect) -> PullPose {
         PullPose(frame: target, cornerRadius: 6, shadowRadius: 26,
                  rotation: 0, tiltX: 0, tiltY: 0,
-                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0)
+                 spineStyleMix: 1, spineOpacity: 0, subtitleOpacity: 0,
+                 perspective: 0.35, opacity: 1,
+                 shadowOpacity: 0.55, shadowY: 16, shelfShade: 0, gloss: 1)
     }
 
     private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool, t: Double) {
@@ -1024,22 +1074,27 @@ struct SpineQuadModifier: AnimatableModifier {
     var side: CGFloat
     var spineSide: CGFloat // -1=左辺 +1=右辺
     var depthRatio: CGFloat
+    var perspective: Double // 表紙のrotation3DEffectと同じ値
     var title: String
     var subtitle: String
     var subtitleOpacity: Double
+    var strokeOpacity: Double // 棚の帯には輪郭線がないので開始時は0
 
     var animatableData: AnimatablePair<Double,
-        AnimatablePair<Double, AnimatablePair<Double, Double>>> {
+        AnimatablePair<Double, AnimatablePair<Double,
+            AnimatablePair<Double, Double>>>> {
         get {
             AnimatablePair(rotation,
                 AnimatablePair(tiltX,
-                    AnimatablePair(tiltY, Double(side))))
+                    AnimatablePair(tiltY,
+                        AnimatablePair(Double(side), perspective))))
         }
         set {
             rotation = newValue.first
             tiltX = newValue.second.first
             tiltY = newValue.second.second.first
-            side = CGFloat(newValue.second.second.second)
+            side = CGFloat(newValue.second.second.second.first)
+            perspective = newValue.second.second.second.second
         }
     }
 
@@ -1061,8 +1116,8 @@ struct SpineQuadModifier: AnimatableModifier {
         let wx = px * cos(ry) + pz * sin(ry)
         let wz = -px * sin(ry) + pz * cos(ry)
         px = wx; pz = wz
-        // 表紙の rotation3DEffect(perspective: 0.35) に合わせた透視
-        let f = 1 / (1 - pz * 0.35 / max(Double(side), 1))
+        // 表紙の rotation3DEffect(perspective:) に合わせた透視
+        let f = 1 / (1 - pz * perspective / max(Double(side), 1))
         let box = Double(side) * 1.6
         return CGPoint(x: box / 2 + px * f, y: box / 2 + py * f)
     }
@@ -1095,9 +1150,11 @@ struct SpineQuadModifier: AnimatableModifier {
                              y: (hingeMid.y + outerMid.y) / 2)
         return content
             .clipShape(quad)
-            .overlay(quad.stroke(.white.opacity(0.22), lineWidth: 0.5))
+            .overlay(quad.stroke(.white.opacity(strokeOpacity), lineWidth: 0.5))
             .overlay {
-                if bandWidth > 7 {
+                // 帯の幅で文字をオン/オフせず、幅に応じて連続的にフェードする
+                let textFade = min(max((bandWidth - 4) / 6, 0), 1)
+                if textFade > 0 {
                     HStack(spacing: 6) {
                         Text(title)
                             .font(.system(size: 10, weight: .bold))
