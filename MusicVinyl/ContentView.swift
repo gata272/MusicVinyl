@@ -77,11 +77,8 @@ struct ContentView: View {
     @State private var pull: PullFlight?
     @State private var pullDim: Double = 0
     @State private var pulledKey: String?
-    /// 飛行ジャケットと入れ替えた後にだけ棚側の主役を隠す。
-    /// タップ直後に隠すと、周囲のフェードと一緒に棚側が薄れながら
-    /// 残り、黒い板が先に回るように見える
-    @State private var pullHideSource = false
-    /// 周囲と文字を消すかどうか。戻りでは主役より先に周囲を戻す
+    /// 周囲を消すかどうか。画面端のアルバムを戻す際に前後が跳ぶ
+    /// 部分だけに限定する（開く時と通常の戻りでは周囲を表示したまま）
     @State private var pullFadeOthers = false
     @State private var detailJacketHidden = false
     /// 詳細画面（背景・文字）の表示度。ジャケット到着に合わせて上げる
@@ -107,7 +104,7 @@ struct ContentView: View {
 
                 LibraryView(spotify: spotify, onSelect: { item, frame, isShelf, t in
                     pullOut(item: item, sourceFrame: frame, isShelf: isShelf, t: t)
-                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers, hidePulled: pullHideSource)
+                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .library || pull != nil ? 1 : 0)
@@ -182,7 +179,6 @@ struct ContentView: View {
                                 image.resizable().scaledToFill()
                             default:
                                 ZStack {
-                                    // 画像は棚で表示済み。暗い板を先に出さない
                                     Color.clear
                                     Image(systemName: "opticaldisc")
                                         .foregroundStyle(.white.opacity(0.4))
@@ -193,6 +189,32 @@ struct ContentView: View {
                         .clipped()
                         // 寝ている間は面が暗く、正面を向くにつれて明るくなる
                         .overlay(Color.black.opacity(0.22 * pull.gloss * abs(sin(pull.tiltX * .pi / 180))))
+                        // 陰影・光沢は表紙の回転の内側に掛け、表紙の形で
+                        // 切り取る。回転の外側に掛けると、陰影の正方形だけが
+                        // 表紙と違う回転で残り、回転途中で表紙からはみ出す
+                        // 半透明の板として見える（実機動画で確認）。
+                        // 開始姿勢（回転90°）で棚の陰影と方向が一致するよう、
+                        // グラデーションの向きは回転90°ぶん逆に取ってある:
+                        // 棚の上→下はローカルの左→右、棚の下→上（下半分の
+                        // 反転）はローカルの右→左。強さは姿勢パラメータで
+                        // 連続補間し、両端では棚・詳細と一致する
+                        .overlay(
+                            LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
+                                           startPoint: shadeFlipped ? .trailing : .leading,
+                                           endPoint: shadeFlipped ? .leading : .trailing)
+                                .opacity(pull.shelfShade)
+                        )
+                        .overlay(
+                            LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
+                                           startPoint: shadeFlipped ? .bottomTrailing : .bottomLeading,
+                                           endPoint: shadeFlipped ? .topLeading : .topTrailing)
+                                .opacity(pull.shelfShade)
+                        )
+                        .overlay(
+                            LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
+                                           startPoint: .topLeading, endPoint: .center)
+                                .opacity(pull.gloss)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous)
@@ -201,34 +223,6 @@ struct ContentView: View {
                         // 表紙への剛体変換。背表紙の四角形も同じ角度から
                         // 同じ回転行列で計算される
                         .rotationEffect(.degrees(pull.rotation))
-                        // 陰影は棚と同じ順序（向きの回転の後、傾きの前）で掛ける。
-                        // 絵柄と一緒に回すと開始・収まりで棚の陰影と方向が
-                        // 食い違い、急に付いたように見える。強さは姿勢
-                        // パラメータで連続補間し、両端では棚・詳細と一致する
-                        // 棚の下半分は傾きの符号を反転した経路を通るため、
-                        // 陰影グラデーションの向きも反転させないと、棚では
-                        // 手前が明るいのに飛行開始の瞬間に奥が明るくなり、
-                        // 陰の付き方が正反対になって違和感が出る（数値確認済み:
-                        // t=+0.8で白端の投影位置が棚と飛行で符号反転していた）。
-                        // 反転は飛行中ずっと一定で、強さ自体は連続補間される
-                        .overlay(
-                            LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.40)],
-                                           startPoint: shadeFlipped ? .bottom : .top,
-                                           endPoint: shadeFlipped ? .top : .bottom)
-                                .opacity(pull.shelfShade)
-                        )
-                        .overlay(
-                            LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
-                                           startPoint: shadeFlipped ? .bottomLeading : .topLeading,
-                                           endPoint: shadeFlipped ? .topTrailing : .bottomTrailing)
-                                .opacity(pull.shelfShade)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: pull.cornerRadius, style: .continuous)
-                                .fill(LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
-                                                     startPoint: .topLeading, endPoint: .center))
-                                .opacity(pull.gloss)
-                        )
                         // 傾きはX・Yを合成した単一の3D回転で掛ける。
                         // rotation3DEffectを2段重ねると透視が2回掛かり、
                         // 背表紙（単一の回転行列で投影）と回転途中でずれる
@@ -970,41 +964,26 @@ struct ContentView: View {
         selectedItem = item
         detailJacketHidden = true
         detailReveal = 0
-        // まず周囲だけをフェードアウトし、主役は棚の姿勢・前後関係の
-        // まま残す。タップ直後に飛行レイヤー（常に最前面）へ入れ替えると、
-        // 上端の項目が中央寄りの項目より突然前面に来て、棚側の項目も
-        // フェードしながら黒い板のように後ろに残って見えた。
-        // 周囲が消えてから同じ姿勢で入れ替えれば、前後も見た目も跳ばない
+        // 主役の元位置はアニメーションなしで即座に空ける。
+        // フェードさせると飛行ジャケットと二重に見える
         pulledKey = item.pullKey
-        pullHideSource = false
         let startPose = isShelf ? shelfPose(source: sourceFrame, t: t)
                                 : gridPose(source: sourceFrame)
         let spine = spineGeometry(source: sourceFrame, isShelf: isShelf, t: t)
+        pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
+                          spineSide: spine.side, spineDepthRatio: spine.depthRatio,
+                          spineBackgroundScale: spine.backgroundScale)
+        // 第1窓（0〜0.30秒）: 主役は斜め姿勢へ。周囲は表示したまま
+        // 開く（周囲を消すのは、画面端のアルバムを戻す際に他の
+        // アルバムが上に来て前後が跳ぶ部分だけに限定する）。
+        // 開始姿勢は棚の実姿勢なので、瞬間移動せず連続して動き出す
         let diagonal = diagonalPose(source: sourceFrame, isShelf: isShelf,
                                     startSide: startPose.frame.width, t: t)
-        withAnimation(.easeOut(duration: 0.22)) {
-            pullFadeOthers = true
-            pullDim = 0.55
+        withAnimation(.easeOut(duration: 0.30)) {
+            applyPose(diagonal)
         }
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 170_000_000)
-            guard generation == pullGeneration, pull == nil else { return }
-            // 周囲がほぼ消えた時点で、棚の実姿勢のまま飛行ジャケットと
-            // 入れ替える（アニメーションなし）。開始姿勢は棚と一致する
-            var swap = Transaction()
-            swap.disablesAnimations = true
-            withTransaction(swap) {
-                pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
-                                  spineSide: spine.side,
-                                  spineDepthRatio: spine.depthRatio,
-                                  spineBackgroundScale: spine.backgroundScale)
-                pullHideSource = true
-            }
-            // 第1窓: 主役が斜め姿勢へ浮き上がる
-            withAnimation(.easeOut(duration: 0.30)) {
-                applyPose(diagonal)
-            }
-            // 第2窓: 回転を正面まで続けながら詳細位置へ収まる。
+            // 第2窓（0.20秒〜）: 回転を正面まで続けながら詳細位置へ収まる。
             // 詳細画面はジャケット到着まで出さない（背景・文字は到着直前に
             // フェードイン）。受け渡しはスプリング完了時に行い、二重に見せない
             try? await Task.sleep(nanoseconds: 200_000_000)
@@ -1036,7 +1015,6 @@ struct ContentView: View {
               let selectedItem, selectedItem.pullKey == source.item.pullKey,
               detailJacketBox.frame != .zero else {
             pulledKey = nil
-            pullHideSource = false
             pullFadeOthers = false
             detailJacketHidden = false
             go(to: .library)
@@ -1045,7 +1023,6 @@ struct ContentView: View {
         pullGeneration += 1
         let generation = pullGeneration
         detailJacketHidden = true
-        pullHideSource = true
         let spine = spineGeometry(source: source.frame, isShelf: source.isShelf,
                                   t: source.t)
         pull = makeFlight(item: source.item,
@@ -1054,23 +1031,30 @@ struct ContentView: View {
                           spineSide: spine.side, spineDepthRatio: spine.depthRatio,
                           spineBackgroundScale: spine.backgroundScale)
         // 戻りは入りより速い逆再生。まず斜め姿勢へ浮き上がり、
-        // 詳細の背景・文字は消え、背景を落とす
+        // 詳細の背景・文字は消える。周囲は表示したまま戻す
         let startPose = source.isShelf ? shelfPose(source: source.frame, t: source.t)
                                        : gridPose(source: source.frame)
         let diagonal = diagonalPose(source: source.frame, isShelf: source.isShelf,
                                     startSide: startPose.frame.width, t: source.t)
+        // 画面端のアルバムは棚本来の前後関係では中央寄りの項目より
+        // 後ろにあるため、飛行レイヤー（最前面）から収まった瞬間に
+        // 他のアルバムが上に来て前後が跳ぶ。その部分だけ、収まる
+        // 間だけ周囲を消し、収まってから戻す
+        let fadeForEdgeReturn = source.isShelf && abs(source.t) > 0.45
         withAnimation(.easeOut(duration: 0.18)) {
             applyPose(diagonal)
-            pullDim = 0.55
             detailReveal = 0
         }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard generation == pullGeneration, pull != nil else { return }
-            // 棚の実姿勢へ収まる間、周囲は消したままにする。
-            // 収まり切って棚本来の前後関係に戻してから周囲を
-            // フェードインすれば、中央寄りの項目が突然前面に
-            // 来る瞬間移動が起きない
+            if fadeForEdgeReturn {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    pullFadeOthers = true
+                }
+            }
+            // 棚の実姿勢へ収まる。収まり切ってから元位置の項目と
+            // 入れ替える（二重・瞬間移動なし）
             withAnimation(.spring(response: 0.38, dampingFraction: 0.90)) {
                 applyPose(startPose)
                 pullDim = 0
@@ -1081,12 +1065,13 @@ struct ContentView: View {
                 withTransaction(transaction) {
                     pull = nil
                     pulledKey = nil
-                    pullHideSource = false
                     detailJacketHidden = false
                     screen = .library
                 }
-                withAnimation(.easeOut(duration: 0.25)) {
-                    pullFadeOthers = false
+                if fadeForEdgeReturn {
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        pullFadeOthers = false
+                    }
                 }
             }
         }
