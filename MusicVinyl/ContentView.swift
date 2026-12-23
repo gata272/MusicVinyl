@@ -53,8 +53,9 @@ struct ContentView: View {
         var shadowRadius: CGFloat
         var rotation: Double // 棚では表紙の向き（90°=横向き、0°=上下が合う）。グリッドでは平面内の傾き
         var tiltX: Double // X軸回転。棚では寝た状態から正面(0°)へ回る（下半分は符号反転）
-        var tiltY: Double // Y軸回転。グリッドでの向き合わせ用
+        var tiltY: Double // Y軸回転。横向き棚では寝た状態から正面へ回る軸
         var isShelf: Bool
+        var horizontal: Bool // 横向き棚から抜き出されたか
         // 背表紙は表紙と1つの容器に入れて単一の3D変換で回す剛体。
         // 付いている辺（棚の上半分は左辺、下半分は右辺）と、
         // 表紙の辺に対する厚みの比だけを持ち、位置・角度は補間しない
@@ -85,7 +86,9 @@ struct ContentView: View {
     @State private var detailReveal: Double = 0
     @State private var pullGeneration = 0
     /// 戻る時に収まる元の位置
-    @State private var pullSource: (item: LibraryItem, frame: CGRect, isShelf: Bool, t: Double)?
+    @State private var pullSource: (item: LibraryItem, frame: CGRect, isShelf: Bool, t: Double, horizontal: Bool)?
+    /// 画面サイズ。中間姿勢が画面端からはみ出さないよう止めるのに使う
+    @State private var screenSize: CGSize = .zero
     @State private var detailJacketBox = FrameBox()
 
     private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .auto }
@@ -102,8 +105,9 @@ struct ContentView: View {
                     .scaleEffect(screen == .player ? 1 : 0.985)
                     .allowsHitTesting(screen == .player)
 
-                LibraryView(spotify: spotify, onSelect: { item, frame, isShelf, t in
-                    pullOut(item: item, sourceFrame: frame, isShelf: isShelf, t: t)
+                LibraryView(spotify: spotify, onSelect: { item, frame, isShelf, t, horizontal in
+                    pullOut(item: item, sourceFrame: frame, isShelf: isShelf, t: t,
+                            horizontal: horizontal)
                 }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
@@ -188,7 +192,8 @@ struct ContentView: View {
                         .frame(width: side, height: side)
                         .clipped()
                         // 寝ている間は面が暗く、正面を向くにつれて明るくなる
-                        .overlay(Color.black.opacity(0.22 * pull.gloss * abs(sin(pull.tiltX * .pi / 180))))
+                        .overlay(Color.black.opacity(0.22 * pull.gloss
+                            * abs(sin((pull.horizontal ? pull.tiltY : pull.tiltX) * .pi / 180))))
                         // 陰影・光沢は表紙の回転の内側に掛け、表紙の形で
                         // 切り取る。回転の外側に掛けると、陰影の正方形だけが
                         // 表紙と違う回転で残り、回転途中で表紙からはみ出す
@@ -205,9 +210,15 @@ struct ContentView: View {
                                 .opacity(pull.shelfShade)
                         )
                         .overlay(
+                            // 横向き棚では絵柄が正立しているので、棚の描画
+                            // （背表紙側の上角→反対側の下角）と方向を合わせる
                             LinearGradient(colors: [.clear, .white.opacity(0.14), .clear],
-                                           startPoint: shadeFlipped ? .bottomTrailing : .bottomLeading,
-                                           endPoint: shadeFlipped ? .topLeading : .topTrailing)
+                                           startPoint: pull.horizontal
+                                               ? (shadeFlipped ? .topTrailing : .topLeading)
+                                               : (shadeFlipped ? .bottomTrailing : .bottomLeading),
+                                           endPoint: pull.horizontal
+                                               ? (shadeFlipped ? .bottomLeading : .bottomTrailing)
+                                               : (shadeFlipped ? .topLeading : .topTrailing))
                                 .opacity(pull.shelfShade)
                         )
                         .overlay(
@@ -281,6 +292,8 @@ struct ContentView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
+            .onChange(of: geo.size) { _, newSize in screenSize = newSize }
+            .onAppear { screenSize = geo.size }
         }
         .onAppear {
             engine.targetDegreesPerSecond = spinSpeed
@@ -813,11 +826,13 @@ struct ContentView: View {
     }
 
     private func makeFlight(item: LibraryItem, pose: PullPose, isShelf: Bool,
+                            horizontal: Bool = false,
                             spineSide: CGFloat, spineDepthRatio: CGFloat,
                             spineBackgroundScale: CGFloat) -> PullFlight {
         PullFlight(item: item, frame: pose.frame, cornerRadius: pose.cornerRadius,
                    shadowRadius: pose.shadowRadius, rotation: pose.rotation,
                    tiltX: pose.tiltX, tiltY: pose.tiltY, isShelf: isShelf,
+                   horizontal: horizontal,
                    spineSide: spineSide, spineDepthRatio: spineDepthRatio,
                    spineBackgroundScale: spineBackgroundScale,
                    spineOpacity: pose.spineOpacity,
@@ -832,20 +847,28 @@ struct ContentView: View {
     /// 投影される帯の幅が棚の帯の高さ（16×ShelfTiltのscale）と
     /// 一致するよう幾何から解く。補正係数で合わせると t によって
     /// 帯幅が最大約1.5ptずれ、回転中のズレとして見える。
-    private func spineGeometry(source: CGRect, isShelf: Bool, t: Double)
+    private func spineGeometry(source: CGRect, isShelf: Bool, t: Double,
+                               horizontal: Bool = false)
         -> (side: CGFloat, depthRatio: CGFloat, backgroundScale: CGFloat) {
         if isShelf {
             let scale = 1 - abs(t) * 0.04
-            let side = source.width * 0.90 * scale
+            // 横向き棚では項目の高さが表紙の大きさを決める
+            let side = (horizontal ? source.height : source.width) * 0.90 * scale
             let tiltX = t >= 0 ? 90 - t * 27 : -90 - t * 27
             let spineSide: CGFloat = t >= 0 ? 1 : -1
             // 帯幅は厚みに対して単調なので二分法で解く
             var lo = 0.0, hi = 64.0
             for _ in 0..<40 {
                 let mid = (lo + hi) / 2
-                let w = SpineQuadModifier.bandWidth(
-                    rotation: 90, tiltX: tiltX, tiltY: 0, side: side,
-                    spineSide: spineSide, depth: mid, perspective: 0.20)
+                let w = horizontal
+                    ? SpineQuadModifier.bandWidth(
+                        rotation: 0, tiltX: 0,
+                        tiltY: t < 0 ? 90 + t * 27 : -90 + t * 27,
+                        side: side, spineSide: spineSide, depth: mid,
+                        perspective: 0.20)
+                    : SpineQuadModifier.bandWidth(
+                        rotation: 90, tiltX: tiltX, tiltY: 0, side: side,
+                        spineSide: spineSide, depth: mid, perspective: 0.20)
                 if w < 16 * scale { lo = mid } else { hi = mid }
             }
             // 背景画像の倍率は棚の帯（幅1.13×表紙、ShelfTiltのscale込み）と一致させる
@@ -875,7 +898,27 @@ struct ContentView: View {
     /// 棚での実際の姿勢（LibraryView.shelfItem + ShelfTilt と同じ計算）。
     /// タップ位置（中心からの距離 t）で傾き・向き・背表紙位置が変わるため、
     /// 固定角度から始めると瞬間移動になる。開始姿勢はこれに一致させる。
-    private func shelfPose(source: CGRect, t: Double) -> PullPose {
+    private func shelfPose(source: CGRect, t: Double, horizontal: Bool = false) -> PullPose {
+        if horizontal {
+            // 横向き棚の実姿勢（LibraryView.shelfItemHorizontal + ShelfTilt）。
+            // 表紙は正立したままY軸で寝ており、左半分は左辺、右半分は
+            // 右辺に背表紙が付く。傾きは左半分 90+27t、右半分 -90+27t で、
+            // どちらも表側が見える経路なので絵柄は反転しない
+            let scale = 1 - abs(t) * 0.04
+            let side = source.height * 0.90 * scale
+            let tiltDeg = abs(t) * 27
+            let faceOffset: CGFloat = (t < 0 ? 1 : -1) * (8 + 9 * sin(tiltDeg * .pi / 180))
+            let centerX = source.midX + (faceOffset - t * 10) * scale
+            return PullPose(
+                frame: CGRect(x: centerX - side / 2, y: source.midY - side / 2,
+                              width: side, height: side),
+                cornerRadius: 0, shadowRadius: 16 * scale,
+                rotation: 0, tiltX: 0, tiltY: t < 0 ? 90 + t * 27 : -90 + t * 27,
+                spineOpacity: 1, subtitleOpacity: 1,
+                perspective: 0.20, opacity: 1 - abs(t) * 0.20,
+                shadowOpacity: 0.6, shadowY: 12 * scale, shelfShade: 1, gloss: 0,
+                strokeOpacity: 0)
+        }
         let scale = 1 - abs(t) * 0.04 // ShelfTilt
         let faceSize = source.width * 0.90
         let side = faceSize * scale
@@ -911,11 +954,13 @@ struct ContentView: View {
 
     /// 手前に浮き出した斜めの中間姿勢
     private func diagonalPose(source: CGRect, isShelf: Bool, startSide: CGFloat,
-                              t: Double) -> PullPose {
+                              t: Double, horizontal: Bool = false) -> PullPose {
         let side = isShelf
-            ? max(startSide * 0.94, min(source.width * 0.85, 260))
+            ? max(startSide * 0.94,
+                  min((horizontal ? source.height : source.width) * 0.85, 260))
             : source.width * 1.3
-        let rotation = isShelf ? 38.0 : -15.0
+        // 横向き棚では絵柄が最初から正立しているので向きの回転はしない
+        let rotation = horizontal ? 0.0 : (isShelf ? 38.0 : -15.0)
         // 棚の下半分は傾きの符号を反転した経路を通る（shelfPose参照）。
         // 中間姿勢は開始傾きの2/3まで開いた位置にする。固定±60°だと
         // 中央（開始±90°）では1/3開くのに対し、上部・下部
@@ -924,13 +969,22 @@ struct ContentView: View {
         // 開始傾きに比例させると、どの位置でも第1窓で同じ割合だけ
         // 開きながら回る。Y軸の傾きも開始傾きに比例させる
         let startTiltX = t >= 0 ? 90 - t * 27 : -90 - t * 27
-        let tiltX = isShelf ? startTiltX * 2 / 3 : -48.0
-        let tiltY = isShelf ? (t >= 0 ? 22.0 : -22.0) * abs(startTiltX) / 90 : -22.0
-        // 上部の項目は中間姿勢が画面上端からはみ出さないよう、
-        // 中心を下限で止める（詳細位置へ向かう方向への移動になる）
+        // 横向き棚はY軸の傾きを開始傾きの2/3まで開き、X軸に少しだけ
+        // 倒して斜め姿勢にする（どの位置でも同じ割合だけ開く）
+        let startTiltY = t < 0 ? 90 + t * 27 : -90 + t * 27
+        let tiltX = horizontal ? -16.0 : (isShelf ? startTiltX * 2 / 3 : -48.0)
+        let tiltY = horizontal ? startTiltY * 2 / 3
+            : (isShelf ? (t >= 0 ? 22.0 : -22.0) * abs(startTiltX) / 90 : -22.0)
+        // 端の項目は中間姿勢が画面からはみ出さないよう中心を止める
+        // （詳細位置へ向かう方向への移動になる）
         let centerY = max(source.midY - 16, side / 2 + 12)
+        var centerX = source.midX
+        if horizontal && screenSize.width > side + 24 {
+            centerX = min(max(source.midX, side / 2 + 12),
+                          screenSize.width - side / 2 - 12)
+        }
         return PullPose(
-            frame: CGRect(x: source.midX - side / 2, y: centerY - side / 2,
+            frame: CGRect(x: centerX - side / 2, y: centerY - side / 2,
                           width: side, height: side),
             cornerRadius: 6, shadowRadius: 24,
             rotation: rotation, tiltX: tiltX, tiltY: tiltY,
@@ -948,7 +1002,8 @@ struct ContentView: View {
                  shadowOpacity: 0.55, shadowY: 16, shelfShade: 0, gloss: 1, strokeOpacity: 0)
     }
 
-    private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool, t: Double) {
+    private func pullOut(item: LibraryItem, sourceFrame: CGRect, isShelf: Bool, t: Double,
+                         horizontal: Bool = false) {
         guard pull == nil, sourceFrame != .zero else {
             // フレームが取れない場合は通常遷移に落とす
             if pull == nil {
@@ -960,17 +1015,19 @@ struct ContentView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         pullGeneration += 1
         let generation = pullGeneration
-        pullSource = (item, sourceFrame, isShelf, t)
+        pullSource = (item, sourceFrame, isShelf, t, horizontal)
         selectedItem = item
         detailJacketHidden = true
         detailReveal = 0
         // 主役の元位置はアニメーションなしで即座に空ける。
         // フェードさせると飛行ジャケットと二重に見える
         pulledKey = item.pullKey
-        let startPose = isShelf ? shelfPose(source: sourceFrame, t: t)
+        let startPose = isShelf ? shelfPose(source: sourceFrame, t: t, horizontal: horizontal)
                                 : gridPose(source: sourceFrame)
-        let spine = spineGeometry(source: sourceFrame, isShelf: isShelf, t: t)
+        let spine = spineGeometry(source: sourceFrame, isShelf: isShelf, t: t,
+                                  horizontal: horizontal)
         pull = makeFlight(item: item, pose: startPose, isShelf: isShelf,
+                          horizontal: horizontal,
                           spineSide: spine.side, spineDepthRatio: spine.depthRatio,
                           spineBackgroundScale: spine.backgroundScale)
         // 第1窓（0〜0.30秒）: 主役は斜め姿勢へ。周囲は表示したまま
@@ -978,7 +1035,8 @@ struct ContentView: View {
         // アルバムが上に来て前後が跳ぶ部分だけに限定する）。
         // 開始姿勢は棚の実姿勢なので、瞬間移動せず連続して動き出す
         let diagonal = diagonalPose(source: sourceFrame, isShelf: isShelf,
-                                    startSide: startPose.frame.width, t: t)
+                                    startSide: startPose.frame.width, t: t,
+                                    horizontal: horizontal)
         withAnimation(.easeOut(duration: 0.30)) {
             applyPose(diagonal)
         }
@@ -1038,19 +1096,21 @@ struct ContentView: View {
         }
         detailJacketHidden = true
         let spine = spineGeometry(source: source.frame, isShelf: source.isShelf,
-                                  t: source.t)
+                                  t: source.t, horizontal: source.horizontal)
         pull = makeFlight(item: source.item,
                           pose: detailPose(target: detailJacketBox.frame),
-                          isShelf: source.isShelf,
+                          isShelf: source.isShelf, horizontal: source.horizontal,
                           spineSide: spine.side, spineDepthRatio: spine.depthRatio,
                           spineBackgroundScale: spine.backgroundScale)
         // 戻りは入りより速い逆再生。まず斜め姿勢へ浮き上がり、
         // 詳細の背景・文字は消える。中央寄りは周囲を表示したまま
         // 戻し、画面端寄りは戻りの間ずっと周囲を消しておく
-        let startPose = source.isShelf ? shelfPose(source: source.frame, t: source.t)
-                                       : gridPose(source: source.frame)
+        let startPose = source.isShelf
+            ? shelfPose(source: source.frame, t: source.t, horizontal: source.horizontal)
+            : gridPose(source: source.frame)
         let diagonal = diagonalPose(source: source.frame, isShelf: source.isShelf,
-                                    startSide: startPose.frame.width, t: source.t)
+                                    startSide: startPose.frame.width, t: source.t,
+                                    horizontal: source.horizontal)
         withAnimation(.easeOut(duration: 0.18)) {
             applyPose(diagonal)
             detailReveal = 0
@@ -1227,35 +1287,60 @@ struct SpineQuadModifier: AnimatableModifier {
     }
 
     /// 開始姿勢で帯幅が棚の帯と一致する厚みを解くための投影計算。
-    /// body の project と同じ回転行列・透視を使う
+    /// body の project と同じ回転行列・透視を使う（中心原点）
+    private static func projectStatic(_ x: Double, _ y: Double, _ z: Double,
+                                      rotation: Double, tiltX: Double, tiltY: Double,
+                                      side: CGFloat, perspective: Double) -> CGPoint {
+        let rz = rotation * .pi / 180
+        let rx = tiltX * .pi / 180
+        let ry = tiltY * .pi / 180
+        var px = x * cos(rz) - y * sin(rz)
+        var py = x * sin(rz) + y * cos(rz)
+        var pz = z
+        let qy = py * cos(rx) - pz * sin(rx)
+        let qz = py * sin(rx) + pz * cos(rx)
+        py = qy; pz = qz
+        let wx = px * cos(ry) + pz * sin(ry)
+        let wz = -px * sin(ry) + pz * cos(ry)
+        px = wx; pz = wz
+        let f = 1 / (1 - pz * perspective / max(Double(side), 1))
+        return CGPoint(x: px * f, y: py * f)
+    }
+
+    private static func bandMids(rotation: Double, tiltX: Double, tiltY: Double,
+                                 side: CGFloat, spineSide: CGFloat, depth: Double,
+                                 perspective: Double) -> (hinge: CGPoint, outer: CGPoint) {
+        let s = Double(side)
+        let hx = Double(spineSide) * s / 2
+        func p(_ x: Double, _ y: Double, _ z: Double) -> CGPoint {
+            projectStatic(x, y, z, rotation: rotation, tiltX: tiltX, tiltY: tiltY,
+                          side: side, perspective: perspective)
+        }
+        let ht = p(hx, -s / 2, 0), hb = p(hx, s / 2, 0)
+        let ot = p(hx, -s / 2, -depth), ob = p(hx, s / 2, -depth)
+        return (CGPoint(x: (ht.x + hb.x) / 2, y: (ht.y + hb.y) / 2),
+                CGPoint(x: (ot.x + ob.x) / 2, y: (ot.y + ob.y) / 2))
+    }
+
     static func bandWidth(rotation: Double, tiltX: Double, tiltY: Double,
                           side: CGFloat, spineSide: CGFloat, depth: Double,
                           perspective: Double) -> Double {
-        func project(_ x: Double, _ y: Double, _ z: Double) -> CGPoint {
-            let rz = rotation * .pi / 180
-            let rx = tiltX * .pi / 180
-            let ry = tiltY * .pi / 180
-            var px = x * cos(rz) - y * sin(rz)
-            var py = x * sin(rz) + y * cos(rz)
-            var pz = z
-            let qy = py * cos(rx) - pz * sin(rx)
-            let qz = py * sin(rx) + pz * cos(rx)
-            py = qy; pz = qz
-            let wx = px * cos(ry) + pz * sin(ry)
-            let wz = -px * sin(ry) + pz * cos(ry)
-            px = wx; pz = wz
-            let f = 1 / (1 - pz * perspective / max(Double(side), 1))
-            return CGPoint(x: px * f, y: py * f)
-        }
-        let s = Double(side)
-        let hx = Double(spineSide) * s / 2
-        let ht = project(hx, -s / 2, 0)
-        let hb = project(hx, s / 2, 0)
-        let ot = project(hx, -s / 2, -depth)
-        let ob = project(hx, s / 2, -depth)
-        let hingeMid = CGPoint(x: (ht.x + hb.x) / 2, y: (ht.y + hb.y) / 2)
-        let outerMid = CGPoint(x: (ot.x + ob.x) / 2, y: (ot.y + ob.y) / 2)
-        return hypot(outerMid.x - hingeMid.x, outerMid.y - hingeMid.y)
+        let mids = bandMids(rotation: rotation, tiltX: tiltX, tiltY: tiltY,
+                            side: side, spineSide: spineSide, depth: depth,
+                            perspective: perspective)
+        return hypot(mids.outer.x - mids.hinge.x, mids.outer.y - mids.hinge.y)
+    }
+
+    /// 帯の中心が表紙中心からどれだけずれるか（投影後）。
+    /// 横向き棚の帯位置を飛行開始姿勢と一致させるのに使う
+    static func bandCenterOffset(rotation: Double, tiltX: Double, tiltY: Double,
+                                 side: CGFloat, spineSide: CGFloat, depth: Double,
+                                 perspective: Double) -> CGPoint {
+        let mids = bandMids(rotation: rotation, tiltX: tiltX, tiltY: tiltY,
+                            side: side, spineSide: spineSide, depth: depth,
+                            perspective: perspective)
+        return CGPoint(x: (mids.hinge.x + mids.outer.x) / 2,
+                       y: (mids.hinge.y + mids.outer.y) / 2)
     }
 
     func body(content: Content) -> some View {
