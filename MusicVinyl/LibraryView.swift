@@ -10,11 +10,8 @@ struct LibraryView: View {
     var onOpenSettings: () -> Void
     /// 抜き出し中の項目キー。主役の元位置は空ける
     var pulledKey: String? = nil
-    /// 周囲と文字を消す（参照動画: 他が消えて主役だけ残る）
+    /// 棚の周囲を消す。画面端のアルバムを戻す際に前後が跳ぶ部分だけ
     var fadeOthers: Bool = false
-    /// 飛行ジャケットと入れ替えた後だけ主役を隠す。
-    /// 周囲のフェード中は主役を棚の姿勢・前後関係のまま残す
-    var hidePulled: Bool = false
 
     enum Tab: String, CaseIterable { case albums = "アルバム", playlists = "リスト" }
     enum ViewMode: String, CaseIterable { case shelf = "リスト", grid = "グリッド" }
@@ -76,13 +73,8 @@ struct LibraryView: View {
 
             VStack(spacing: 0) {
                 topBar
-                    .opacity(fadeOthers ? 0 : 1)
-                    .allowsHitTesting(!fadeOthers)
-                    .animation(.easeOut(duration: 0.25), value: fadeOthers)
                 if searching {
                     searchField
-                        .opacity(fadeOthers ? 0 : 1)
-                        .animation(.easeOut(duration: 0.25), value: fadeOthers)
                         .transition(.asymmetric(
                             insertion: .opacity.combined(with: .offset(y: -6))
                                 .animation(Motion.small),
@@ -280,7 +272,6 @@ struct LibraryView: View {
                     .opacity(cellOpacity(item))
                     .animation(.easeOut(duration: 0.25), value: fadeOthers)
                     .animation(nil, value: pulledKey)
-                    .animation(nil, value: hidePulled)
                 }
             }
             .padding(.bottom, 96) // ミニプレイヤー分
@@ -318,8 +309,7 @@ struct LibraryView: View {
                         .opacity(cellOpacity(item))
                         .animation(.easeOut(duration: 0.25), value: fadeOthers)
                         .animation(nil, value: pulledKey)
-                        .animation(nil, value: hidePulled)
-                        .zIndex(-abs(t) * 100) // 中央にあるものほど前面。主役も棚本来の順序のまま
+                        .zIndex(-abs(t) * 100) // 中央にあるものほど前面（主役も棚本来の順序）
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -419,7 +409,6 @@ struct LibraryView: View {
                     .opacity(cellOpacity(item))
                     .animation(.easeOut(duration: 0.25), value: fadeOthers)
                     .animation(nil, value: pulledKey)
-                    .animation(nil, value: hidePulled)
                     .zIndex(Double(list.count - index))
                 }
             }
@@ -446,12 +435,9 @@ struct LibraryView: View {
             .contentShape(Rectangle())
     }
 
-    /// 抜き出し中、主役の元位置は空け、周囲は消える（沈むのではなくフェードアウト）
+    /// 抜き出し中、主役の元位置は空ける。周囲は画面端の戻り時だけ消える
     private func cellOpacity(_ item: LibraryItem) -> Double {
-        // 主役は飛行ジャケットと入れ替えるまで棚に残す。
-        // 先に消すと周囲のフェードに巻き込まれて薄れながら残り、
-        // 黒い板が先に回るように見える
-        if item.pullKey == pulledKey { return hidePulled ? 0 : 1 }
+        if item.pullKey == pulledKey { return 0 }
         return fadeOthers ? 0 : 1
     }
 
