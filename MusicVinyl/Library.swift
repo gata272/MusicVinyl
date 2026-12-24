@@ -176,8 +176,9 @@ extension SpotifyClient {
         return result
     }
 
-    func retryPendingPlay() async {
-        guard let pending = pendingPlay else { return }
+    @discardableResult
+    func retryPendingPlay() async -> Bool {
+        guard let pending = pendingPlay else { return false }
         pendingPlay = nil
         // Spotifyがデバイスとして見えるまで少し待って再試行
         for _ in 0..<5 {
@@ -185,11 +186,11 @@ extension SpotifyClient {
             if let (devData, code) = await api("/me/player/devices"), code == 200,
                let json = try? JSONSerialization.jsonObject(with: devData) as? [String: Any],
                let devices = json["devices"] as? [[String: Any]], !devices.isEmpty {
-                await playContext(pending.item, offset: pending.offset, allowWake: false)
-                return
+                return await playContext(pending.item, offset: pending.offset, allowWake: false)
             }
         }
         status = "再生デバイスが見つかりません（Spotifyで一度再生してください）"
+        return false
     }
 
     // MARK: - 再生開始
@@ -197,7 +198,9 @@ extension SpotifyClient {
     /// アルバム/プレイリストを、指定位置の曲から再生する
     /// まずAPIで再生を試み、「再生デバイスが見つかりません」(404)の時だけ
     /// Spotifyアプリを開いて起こし、戻ってきたら自動で再試行する
-    func playContext(_ item: LibraryItem, offset: Int, allowWake: Bool = true) async {
+    /// 戻り値は再生開始に成功したか（デバイスなしでSpotifyを開いた場合はfalse）
+    @discardableResult
+    func playContext(_ item: LibraryItem, offset: Int, allowWake: Bool = true) async -> Bool {
         let body: [String: Any] = [
             "context_uri": item.uri,
             "offset": ["position": offset],
@@ -224,7 +227,9 @@ extension SpotifyClient {
             if let url = URL(string: item.uri) {
                 await MainActor.run { UIApplication.shared.open(url) }
             }
+            return false
         }
+        return [200, 202, 204].contains(result)
     }
 
     // MARK: - キュー
