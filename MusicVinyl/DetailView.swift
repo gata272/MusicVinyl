@@ -19,8 +19,8 @@ struct DetailView: View {
     @State private var loading = true
     @State private var background: Color = Color(white: 0.14)
     @State private var isLight = false
-    /// 再生成功直後、再生画面へ移る一拍の間にジャケットが少し浮く
-    @State private var playPulse = false
+    /// 再生成功直後、表紙が左へ寄り、右側からレコード盤が滑り出る
+    @State private var discOut = false
 
     /// 明るいジャケットでは黒文字、暗いジャケットでは白文字
     private var fg: Color { isLight ? .black : .white }
@@ -41,11 +41,12 @@ struct DetailView: View {
                     HStack(alignment: .top, spacing: 28) {
                         VStack(alignment: .leading, spacing: 14) {
                             backButton
-                            jacket(size: min(geo.size.width * 0.36, geo.size.height * 0.62))
+                            jacket(size: min(geo.size.width * 0.36, geo.size.height * 0.62), wide: true)
                             titleBlock
                             playButtons
                         }
                         .frame(width: geo.size.width * 0.38, alignment: .leading)
+                        .zIndex(1)
                         trackList
                     }
                     .padding(.horizontal, 28)
@@ -77,10 +78,17 @@ struct DetailView: View {
             loading = false
             await loadBackgroundColor()
         }
+        .onChange(of: item.id) { _, _ in discOut = false }
     }
 
     private var backButton: some View {
-        Button(action: onBack) {
+        Button(action: {
+            onBack()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 650_000_000)
+                discOut = false
+            }
+        }) {
             Image(systemName: "chevron.left")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(fg)
@@ -91,31 +99,45 @@ struct DetailView: View {
         .buttonStyle(PressableStyle())
     }
 
-    private func jacket(size: CGFloat) -> some View {
-        AsyncImage(url: item.imageURL) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().scaledToFill()
-            default:
-                ZStack {
-                    Color(white: 0.2)
-                    Image(systemName: "opticaldisc")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.white.opacity(0.4))
+    /// 表紙と、その後ろから右へ滑り出るレコード盤。
+    /// 盤はZStackで表紙より先に置くので、左部分は表紙に隠れたまま出てくる。
+    /// 盤の直径は表紙より小さいため、閉じている間は完全に見えない
+    private func jacket(size: CGFloat, wide: Bool = false) -> some View {
+        // 横向きは表紙が左端に寄っているため左移動は小さく、盤を大きく出す。
+        // 縦向きは表紙を左へ寄せ、全体が画面内に収まるよう少し縮める
+        let jacketShift = size * (wide ? 0.04 : 0.20)
+        let discShift = size * (wide ? 0.42 : 0.27)
+        let discDiameter = size * 0.94
+        return ZStack {
+            disc(diameter: discDiameter)
+                .rotationEffect(.degrees(discOut ? -18 : 0))
+                .offset(x: discOut ? discShift : 0)
+            AsyncImage(url: item.imageURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    ZStack {
+                        Color(white: 0.2)
+                        Image(systemName: "opticaldisc")
+                            .font(.system(size: 44))
+                            .foregroundStyle(.white.opacity(0.4))
+                    }
                 }
             }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                // 光沢
+                LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
+                               startPoint: .topLeading, endPoint: .center)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            )
+            .shadow(color: .black.opacity(0.55), radius: 26, x: 0, y: 16)
+            .offset(x: discOut ? -jacketShift : 0)
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(
-            // 光沢
-            LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
-                           startPoint: .topLeading, endPoint: .center)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        )
-        .shadow(color: .black.opacity(0.55), radius: 26, x: 0, y: 16)
-        .scaleEffect(playPulse ? 1.035 : 1)
-        .offset(y: playPulse ? -6 : 0)
+        .scaleEffect(discOut && !wide ? 0.92 : 1)
         .opacity(hideJacket ? 0 : 1)
         .background {
             if let jacketBox {
@@ -128,6 +150,34 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+    /// 滑り出るレコード盤。再生画面と同じ黒盤＋ジャケット画像のラベル
+    private func disc(diameter: CGFloat) -> some View {
+        ZStack {
+            Circle().fill(Color(white: 0.05))
+            // 溝
+            ForEach(0..<6, id: \.self) { i in
+                Circle()
+                    .strokeBorder(Color.white.opacity(i % 2 == 0 ? 0.10 : 0.05), lineWidth: 1)
+                    .padding(diameter * (0.035 + CGFloat(i) * 0.038))
+            }
+            // ラベル
+            Circle().fill(background)
+                .frame(width: diameter * 0.46, height: diameter * 0.46)
+            AsyncImage(url: item.imageURL) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: diameter * 0.37, height: diameter * 0.37)
+            .clipShape(Circle())
+            Circle().fill(Color(white: 0.9))
+                .frame(width: diameter * 0.035, height: diameter * 0.035)
+        }
+        .frame(width: diameter, height: diameter)
     }
 
     private var titleBlock: some View {
@@ -250,13 +300,13 @@ struct DetailView: View {
         .buttonStyle(PressableStyle(scale: 0.99))
     }
 
-    /// 再生を開始し、成功したらジャケットを少し浮かせて遷移を予約する。
+    /// 再生を開始し、成功したら表紙を左へ寄せて盤を滑り出させ、遷移を予約する。
     /// 失敗時（デバイスなしでSpotifyを開く場合を含む）は移らない
     private func startPlay(offset: Int) async {
         let ok = await spotify.playContext(item, offset: offset)
         guard ok else { return }
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
-            playPulse = true
+        withAnimation(.spring(response: 0.8, dampingFraction: 0.88)) {
+            discOut = true
         }
         onPlayStarted()
     }
