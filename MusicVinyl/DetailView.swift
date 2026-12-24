@@ -7,6 +7,8 @@ struct DetailView: View {
     @ObservedObject var spotify: SpotifyClient
     var item: LibraryItem
     var onBack: () -> Void
+    /// 再生開始に成功した時。ContentViewが一拍置いて再生画面へ移る
+    var onPlayStarted: () -> Void = {}
     /// 抜き出しアニメーション中は、飛んでいるジャケットと重ならないよう隠す
     var hideJacket: Bool = false
     /// ジャケットの実測フレーム（全体座標）の受け渡し先
@@ -17,6 +19,8 @@ struct DetailView: View {
     @State private var loading = true
     @State private var background: Color = Color(white: 0.14)
     @State private var isLight = false
+    /// 再生成功直後、再生画面へ移る一拍の間にジャケットが少し浮く
+    @State private var playPulse = false
 
     /// 明るいジャケットでは黒文字、暗いジャケットでは白文字
     private var fg: Color { isLight ? .black : .white }
@@ -110,6 +114,8 @@ struct DetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         )
         .shadow(color: .black.opacity(0.55), radius: 26, x: 0, y: 16)
+        .scaleEffect(playPulse ? 1.035 : 1)
+        .offset(y: playPulse ? -6 : 0)
         .opacity(hideJacket ? 0 : 1)
         .background {
             if let jacketBox {
@@ -148,7 +154,7 @@ struct DetailView: View {
         HStack(spacing: 12) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                Task { await spotify.playContext(item, offset: 0) }
+                Task { await startPlay(offset: 0) }
             } label: {
                 Text("再生")
                     .font(.subheadline.weight(.semibold))
@@ -161,7 +167,7 @@ struct DetailView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task {
                     await spotify.setShuffle(true)
-                    await spotify.playContext(item, offset: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count))
+                    await startPlay(offset: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count))
                 }
             } label: {
                 Text("シャッフル再生")
@@ -199,7 +205,7 @@ struct DetailView: View {
         let isCurrent = spotify.track?.id == row.id
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            Task { await spotify.playContext(item, offset: row.index) }
+            Task { await startPlay(offset: row.index) }
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "heart.fill")
@@ -242,6 +248,17 @@ struct DetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.99))
+    }
+
+    /// 再生を開始し、成功したらジャケットを少し浮かせて遷移を予約する。
+    /// 失敗時（デバイスなしでSpotifyを開く場合を含む）は移らない
+    private func startPlay(offset: Int) async {
+        let ok = await spotify.playContext(item, offset: offset)
+        guard ok else { return }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
+            playPulse = true
+        }
+        onPlayStarted()
     }
 
     private func durationText(_ ms: Int) -> String {
