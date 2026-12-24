@@ -46,14 +46,14 @@ struct ContentView: View {
     /// 再生後遷移の予約世代。戻る操作で進めて予約を無効化する
     @State private var playTransitionGeneration = 0
 
-    /// 詳細から再生が始まったら、一拍（0.7秒）置いて再生画面へ移る。
+    /// 詳細から再生が始まったら、一拍（0.82秒、盤が出きるまで）置いて再生画面へ移る。
     /// その間に戻る操作があれば取り消す。既に再生画面なら何もしない
     private func schedulePlayerTransition() {
         guard screen == .detail, pull == nil else { return }
         playTransitionGeneration += 1
         let generation = playTransitionGeneration
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(nanoseconds: 820_000_000)
             guard generation == playTransitionGeneration,
                   screen == .detail, pull == nil else { return }
             // 詳細が少し沈み、再生画面のレコードが減速して収まる
