@@ -77,6 +77,7 @@ struct LibraryView: View {
 
             VStack(spacing: 0) {
                 topBar
+                    .zIndex(5) // 棚項目のはみ出しが上部バーのタップを吸わないよう前面に
                 if searching {
                     searchField
                         .transition(.asymmetric(
@@ -86,6 +87,7 @@ struct LibraryView: View {
                         ))
                 }
                 content
+                    .clipped() // 棚ジャケットのはみ出しを上部バーへ出さない
             }
         }
         .task {
@@ -128,13 +130,19 @@ struct LibraryView: View {
             HStack(spacing: 2) {
                 ForEach(Tab.allCases, id: \.rawValue) { t in
                     Button {
+                        guard tab != t else { return }
+                        // 切替先の棚が前のスクロール位置・中央番号を引き継がないよう戻す
+                        shelfScrollOffset = 0
+                        shelfCenterIndex = 0
+                        pendingCenterScroll = false
                         withAnimation(Motion.small) { tab = t }
                     } label: {
                         Text(t.rawValue)
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(tab == t ? .black : .white.opacity(0.85))
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 7)
+                            .frame(minWidth: 76, minHeight: 36)
+                            .contentShape(Capsule())
                             .background {
                                 if tab == t {
                                     Capsule().fill(Color.white)
@@ -233,9 +241,9 @@ struct LibraryView: View {
                         body: "Spotifyで保存するとここに並びます。",
                         buttonTitle: "再読み込み") { Task { await reload() } }
         } else if viewMode == .grid {
-            grid(items)
+            grid(items).id(tab)
         } else {
-            shelf(items)
+            shelf(items).id(tab)
         }
     }
 
