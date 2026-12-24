@@ -28,7 +28,9 @@ struct ContentView: View {
         }
     }
 
-    private func go(to next: Screen) {
+    private func go(to next: Screen, anim override: Animation? = nil) {
+        // 再生画面以外への移動では、予約済みの再生後遷移を取り消す
+        if next != .player { playTransitionGeneration += 1 }
         // 抜き出し遷移を通らない画面移動では、棚の沈み込みを残さない
         if pull == nil {
             pulledKey = nil
@@ -37,10 +39,27 @@ struct ContentView: View {
             if next == .detail { detailReveal = 1 }
             if next != .detail { pullSource = nil }
         }
-        let anim = depth(next) > depth(screen) ? Motion.screenIn : Motion.screenOut
+        let anim = override ?? (depth(next) > depth(screen) ? Motion.screenIn : Motion.screenOut)
         withAnimation(anim) { screen = next }
     }
     @State private var screen: Screen = .player
+    /// 再生後遷移の予約世代。戻る操作で進めて予約を無効化する
+    @State private var playTransitionGeneration = 0
+
+    /// 詳細から再生が始まったら、一拍（0.7秒）置いて再生画面へ移る。
+    /// その間に戻る操作があれば取り消す。既に再生画面なら何もしない
+    private func schedulePlayerTransition() {
+        guard screen == .detail, pull == nil else { return }
+        playTransitionGeneration += 1
+        let generation = playTransitionGeneration
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard generation == playTransitionGeneration,
+                  screen == .detail, pull == nil else { return }
+            // 詳細が少し沈み、再生画面のレコードが減速して収まる
+            go(to: .player, anim: .spring(response: 0.5, dampingFraction: 0.92))
+        }
+    }
     @State private var queueReturn: Screen = .player
     @State private var selectedItem: LibraryItem?
 
@@ -124,6 +143,8 @@ struct ContentView: View {
                 if let selectedItem {
                     DetailView(spotify: spotify, item: selectedItem, onBack: {
                         returnToShelf()
+                    }, onPlayStarted: {
+                        schedulePlayerTransition()
                     }, hideJacket: detailJacketHidden, jacketBox: detailJacketBox)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .clipped()
@@ -144,13 +165,12 @@ struct ContentView: View {
                 .allowsHitTesting(screen == .queue)
 
                 if screen != .player {
-                    VStack {
-                        Spacer()
-                        miniPlayer
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 14)
-                    }
-                    .frame(width: geo.size.width, height: geo.size.height)
+                    miniPlayer
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 14)
+                        .frame(width: geo.size.width, height: geo.size.height,
+                               alignment: .bottom)
+                        .allowsHitTesting(pull == nil)
                     .opacity(pull == nil ? 1 : 0)
                     .animation(.easeOut(duration: 0.25), value: pull == nil)
                     .transition(.asymmetric(
@@ -315,7 +335,12 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             engine.start()
             spotify.startPolling()
-            Task { await spotify.retryPendingPlay() }
+            Task {
+                // Spotifyを起こして戻り、再生が始まった場合も一拍置いて移る
+                if await spotify.retryPendingPlay() {
+                    schedulePlayerTransition()
+                }
+            }
         }
         .sheet(isPresented: $showSettings) {
             SettingsView(
