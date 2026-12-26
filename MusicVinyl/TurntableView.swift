@@ -19,6 +19,22 @@ enum DiscStyle: String, CaseIterable, Identifiable {
     }
 }
 
+/// 盤の中心ラベルの表示。模様とは別に決められる
+enum CenterLabelStyle: String, CaseIterable, Identifiable {
+    case auto = "模様に合わせる"
+    case text = "文字"
+    case jacket = "ジャケット画像"
+    var id: String { rawValue }
+}
+
+/// ピクチャー盤の中心の表示
+enum PictureCenterStyle: String, CaseIterable, Identifiable {
+    case full = "全面ジャケット"
+    case black = "中央を真っ黒"
+    case text = "文字"
+    var id: String { rawValue }
+}
+
 /// ターンテーブル一式（ジャケット・盤・トーンアーム）。
 /// 盤タップで再生/一時停止、盤を回すとスクラッチでシーク、
 /// ジャケットタップでジャケットが前に出る/戻る。
@@ -27,6 +43,8 @@ struct TurntableView: View {
     var artwork: UIImage?
     var artworkAverage: (r: CGFloat, g: CGFloat, b: CGFloat)?
     var discStyle: DiscStyle
+    var centerLabelStyle: CenterLabelStyle = .auto
+    var pictureCenterStyle: PictureCenterStyle = .full
     var trackTitle: String = ""
     var trackArtist: String = ""
     var albumName: String = ""
@@ -517,65 +535,53 @@ struct TurntableView: View {
         return .white.opacity(index % 2 == 0 ? 0.035 : 0.018)
     }
 
+    /// 中心ラベル。ピクチャーは専用設定、それ以外は中心ラベル設定
+    /// （模様に合わせる場合は従来どおり模様ごとに決まる）
     private func label(diameter: CGFloat) -> some View {
-        let labelDiameter = diameter * (style == .picture ? 0.26 : 0.46)
+        let isPicture = style == .picture
+        let labelDiameter = diameter * (isPicture ? 0.26 : 0.46)
+        // ピクチャー全面ジャケットは中心ラベルなし（センターホールだけ）
+        let showLabel = !(isPicture && pictureCenterStyle == .full)
         return ZStack {
-            switch style {
-            case .black, .marble, .whiteMarble:
-                // ジャケットの円＋白リング＋円弧文字
-                Circle().fill(tintColor(brightness: 0.55))
-                    .frame(width: labelDiameter, height: labelDiameter)
-                if let artwork {
-                    Image(uiImage: artwork)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: labelDiameter * 0.80, height: labelDiameter * 0.80)
-                        .clipShape(Circle())
+            if showLabel {
+                if isPicture {
+                    if pictureCenterStyle == .black {
+                        Circle().fill(Color(white: 0.03))
+                            .frame(width: labelDiameter, height: labelDiameter)
+                    } else {
+                        textLabel(labelDiameter: labelDiameter)
+                    }
                 } else {
-                    Circle().fill(tintColor(brightness: 0.9))
-                        .frame(width: labelDiameter * 0.80, height: labelDiameter * 0.80)
+                    switch centerLabelStyle {
+                    case .jacket:
+                        jacketLabel(labelDiameter: labelDiameter)
+                    case .text:
+                        textLabel(labelDiameter: labelDiameter)
+                    case .auto:
+                        switch style {
+                        case .black, .marble, .whiteMarble:
+                            jacketLabel(labelDiameter: labelDiameter)
+                        default:
+                            textLabel(labelDiameter: labelDiameter)
+                        }
+                    }
                 }
-                CurvedText(text: trackArtist, radius: labelDiameter * 0.465,
-                           fontSize: max(6, labelDiameter * 0.052), flip: false)
-                    .foregroundStyle(.black.opacity(0.72))
-                CurvedText(text: albumName, radius: labelDiameter * 0.465,
-                           fontSize: max(6, labelDiameter * 0.052), flip: true)
-                    .foregroundStyle(.black.opacity(0.72))
-            case .glitter:
-                // 黒ラベルに白文字
-                Circle().fill(Color(white: 0.03))
+                // 紙ラベルの同心円の刷り目と、上の光
+                ForEach([CGFloat(0.96), CGFloat(0.88)], id: \.self) { ratio in
+                    Circle()
+                        .strokeBorder(.black.opacity(0.13), lineWidth: 0.8)
+                        .frame(width: labelDiameter * ratio,
+                               height: labelDiameter * ratio)
+                }
+                Circle()
+                    .fill(LinearGradient(colors: [.white.opacity(0.13), .clear],
+                                         startPoint: .top, endPoint: .center))
                     .frame(width: labelDiameter, height: labelDiameter)
-                labelText(color: .white, labelDiameter: labelDiameter)
-            default:
-                // ジャケット色の単色ラベルに曲名・アーティスト名
+                    .blendMode(.screen)
                 Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [tintColor(brightness: 1.0), tintColor(brightness: 0.78)],
-                            center: .center, startRadius: 2, endRadius: labelDiameter * 0.5
-                        )
-                    )
+                    .strokeBorder(.black.opacity(0.35), lineWidth: 1)
                     .frame(width: labelDiameter, height: labelDiameter)
-                Circle()
-                    .strokeBorder(.black.opacity(0.25), lineWidth: 1)
-                    .frame(width: labelDiameter * 0.92, height: labelDiameter * 0.92)
-                labelText(color: labelTextColor, labelDiameter: labelDiameter)
             }
-            // 紙ラベルの同心円の刷り目と、上の光
-            ForEach([CGFloat(0.96), CGFloat(0.88)], id: \.self) { ratio in
-                Circle()
-                    .strokeBorder(.black.opacity(0.13), lineWidth: 0.8)
-                    .frame(width: labelDiameter * ratio,
-                           height: labelDiameter * ratio)
-            }
-            Circle()
-                .fill(LinearGradient(colors: [.white.opacity(0.13), .clear],
-                                     startPoint: .top, endPoint: .center))
-                .frame(width: labelDiameter, height: labelDiameter)
-                .blendMode(.screen)
-            Circle()
-                .strokeBorder(.black.opacity(0.35), lineWidth: 1)
-                .frame(width: labelDiameter, height: labelDiameter)
             // センターホール（内側の影つき）
             Circle()
                 .fill(Color(white: 0.08))
@@ -586,6 +592,53 @@ struct TurntableView: View {
                 )
         }
         .allowsHitTesting(false)
+    }
+
+    /// ジャケットの円＋円弧文字のラベル
+    @ViewBuilder
+    private func jacketLabel(labelDiameter: CGFloat) -> some View {
+        Circle().fill(tintColor(brightness: 0.55))
+            .frame(width: labelDiameter, height: labelDiameter)
+        if let artwork {
+            Image(uiImage: artwork)
+                .resizable()
+                .scaledToFill()
+                .frame(width: labelDiameter * 0.80, height: labelDiameter * 0.80)
+                .clipShape(Circle())
+        } else {
+            Circle().fill(tintColor(brightness: 0.9))
+                .frame(width: labelDiameter * 0.80, height: labelDiameter * 0.80)
+        }
+        CurvedText(text: trackArtist, radius: labelDiameter * 0.465,
+                   fontSize: max(6, labelDiameter * 0.052), flip: false)
+            .foregroundStyle(.black.opacity(0.72))
+        CurvedText(text: albumName, radius: labelDiameter * 0.465,
+                   fontSize: max(6, labelDiameter * 0.052), flip: true)
+            .foregroundStyle(.black.opacity(0.72))
+    }
+
+    /// 曲名・アーティスト名の文字ラベル
+    /// （グリッターは黒ラベルに白文字、それ以外はジャケット色の単色）
+    @ViewBuilder
+    private func textLabel(labelDiameter: CGFloat) -> some View {
+        if style == .glitter {
+            Circle().fill(Color(white: 0.03))
+                .frame(width: labelDiameter, height: labelDiameter)
+            labelText(color: .white, labelDiameter: labelDiameter)
+        } else {
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [tintColor(brightness: 1.0), tintColor(brightness: 0.78)],
+                        center: .center, startRadius: 2, endRadius: labelDiameter * 0.5
+                    )
+                )
+                .frame(width: labelDiameter, height: labelDiameter)
+            Circle()
+                .strokeBorder(.black.opacity(0.25), lineWidth: 1)
+                .frame(width: labelDiameter * 0.92, height: labelDiameter * 0.92)
+            labelText(color: labelTextColor, labelDiameter: labelDiameter)
+        }
     }
 
     private var labelTextColor: Color {
