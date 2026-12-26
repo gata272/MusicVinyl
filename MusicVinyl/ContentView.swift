@@ -456,53 +456,93 @@ struct ContentView: View {
         ZStack {
             background
             GeometryReader { geo in
-                // GeometryReaderが画面より大きい幅を返す環境でも
-                // 見切れないよう、レイアウト幅に上限を付けて各行の幅を固定する。
-                let layoutWidth = geo.size.width >= 700
-                    ? min(geo.size.width, 640)
-                    : geo.size.width
-                let rowWidth = layoutWidth - 44
-                let compact = geo.size.height < 520
-                let infoHeight: CGFloat = compact ? (spotify.track == nil ? 124 : 92) : 150
-                let reserved: CGFloat = 48 + infoHeight + 54 + 112 + 20
-                let side = max(170, min(layoutWidth - 40, geo.size.height - reserved))
-                VStack(spacing: 0) {
-                    topBar
-                        .frame(width: rowWidth)
-                        .layoutPriority(1)
-                    TurntableView(
-                        engine: engine,
-                        artwork: spotify.artwork,
-                        artworkAverage: spotify.artworkAverage,
-                        discStyle: discStyle,
-                        trackTitle: spotify.track?.title ?? "",
-                        trackArtist: spotify.track?.artist ?? "",
-                        albumName: spotify.track?.albumName ?? "",
-                        patternSeed: Self.seed(for: spotify.track?.id ?? ""),
-                        showJacket: showJacket,
-                        jacketFront: $jacketFront,
-                        onTapDisc: togglePlayPause,
-                        onScrub: scrubSeek,
-                        onNeedleDrop: dropNeedle,
-                        onNeedleLift: liftNeedle
-                    )
-                    .frame(width: side, height: side)
-                    // 盤・ジャケットのタップは操作ボタンと重複するため、VoiceOverでは操作部品に集約する
-                    .accessibilityHidden(true)
-                    Spacer(minLength: 4)
-                    trackInfo(compact: compact)
-                        .frame(width: rowWidth, height: infoHeight, alignment: .topLeading)
-                        .clipped()
-                    progressBar
-                        .frame(width: rowWidth)
-                    controls
-                        .frame(width: rowWidth)
-                        .padding(.bottom, 14)
-                        .layoutPriority(1)
+                if geo.size.width > geo.size.height {
+                    landscapePlayer(geo: geo)
+                } else {
+                    portraitPlayer(geo: geo)
                 }
-                .frame(width: geo.size.width, height: geo.size.height)
             }
         }
+    }
+
+    /// 縦向き: 上に盤、下に曲情報と操作
+    private func portraitPlayer(geo: GeometryProxy) -> some View {
+        // GeometryReaderが画面より大きい幅を返す環境でも
+        // 見切れないよう、レイアウト幅に上限を付けて各行の幅を固定する。
+        let layoutWidth = geo.size.width >= 700
+            ? min(geo.size.width, 640)
+            : geo.size.width
+        let rowWidth = layoutWidth - 44
+        let compact = geo.size.height < 520
+        let infoHeight: CGFloat = compact ? (spotify.track == nil ? 124 : 92) : 150
+        let reserved: CGFloat = 48 + infoHeight + 54 + 112 + 20
+        let side = max(170, min(layoutWidth - 40, geo.size.height - reserved))
+        return VStack(spacing: 0) {
+            topBar
+                .frame(width: rowWidth)
+                .layoutPriority(1)
+            turntable
+                .frame(width: side, height: side)
+            Spacer(minLength: 4)
+            trackInfo(compact: compact)
+                .frame(width: rowWidth, height: infoHeight, alignment: .topLeading)
+                .clipped()
+            progressBar
+                .frame(width: rowWidth)
+            controls
+                .frame(width: rowWidth)
+                .padding(.bottom, 14)
+                .layoutPriority(1)
+        }
+        .frame(width: geo.size.width, height: geo.size.height)
+    }
+
+    /// 横向き: 左に盤を大きく、右に操作パネル。
+    /// 縦レイアウトを横に伸ばすと盤が小さく操作バーが見切れるため分ける
+    private func landscapePlayer(geo: GeometryProxy) -> some View {
+        // 右パネルは操作ボタン列が収まる幅を確保し、残りを盤に回す
+        let panelWidth = max(340, min(460, geo.size.width * 0.46))
+        let side = max(200, min(geo.size.height - 16,
+                                geo.size.width - panelWidth - 54))
+        return HStack(alignment: .center, spacing: 18) {
+            turntable
+                .frame(width: side, height: side)
+                .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 6)
+                trackInfo(compact: true, landscape: true)
+                progressBar
+                    .padding(.top, 10)
+                controls
+                    .padding(.bottom, 10)
+            }
+            .frame(width: panelWidth)
+            .frame(maxHeight: .infinity)
+        }
+        .padding(.horizontal, 18)
+        .frame(width: geo.size.width, height: geo.size.height)
+    }
+
+    private var turntable: some View {
+        TurntableView(
+            engine: engine,
+            artwork: spotify.artwork,
+            artworkAverage: spotify.artworkAverage,
+            discStyle: discStyle,
+            trackTitle: spotify.track?.title ?? "",
+            trackArtist: spotify.track?.artist ?? "",
+            albumName: spotify.track?.albumName ?? "",
+            patternSeed: Self.seed(for: spotify.track?.id ?? ""),
+            showJacket: showJacket,
+            jacketFront: $jacketFront,
+            onTapDisc: togglePlayPause,
+            onScrub: scrubSeek,
+            onNeedleDrop: dropNeedle,
+            onNeedleLift: liftNeedle
+        )
+        // 盤・ジャケットのタップは操作ボタンと重複するため、VoiceOverでは操作部品に集約する
+        .accessibilityHidden(true)
     }
 
     /// 曲IDから決定的な種を作る（同じ曲では同じ模様）
@@ -580,12 +620,12 @@ struct ContentView: View {
 
     // MARK: - 曲情報と歌詞
 
-    private func trackInfo(compact: Bool) -> some View {
+    private func trackInfo(compact: Bool, landscape: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if let track = spotify.track {
                 HStack(alignment: .center, spacing: 8) {
                     Text(track.title)
-                        .font(.title.weight(.bold))
+                        .font(landscape ? .title2.weight(.bold) : .title.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -625,7 +665,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(PressableStyle(scale: 0.99))
                 .accessibilityHint(track.albumID != nil ? "アルバム詳細を開く" : "")
-                if showLyrics && !compact {
+                // 横向きパネルでも現在の歌詞1部分を出し、タップで全面へ
+                if showLyrics && (!compact || landscape) {
                     lyricLine(track: track)
                         .contentShape(Rectangle())
                         .onTapGesture { showFullLyrics = true }
@@ -633,7 +674,7 @@ struct ContentView: View {
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint("全歌詞を開く")
                 }
-                if !compact, let next = spotify.nextTrackTitle {
+                if !compact, !landscape, let next = spotify.nextTrackTitle {
                     HStack(spacing: 4) {
                         Image(systemName: "forward.end")
                             .font(.caption2.weight(.semibold))
@@ -690,7 +731,7 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, 14)
+        .padding(.top, landscape ? 4 : 14)
         .id(spotify.track?.id ?? "none")
         .transition(.opacity.combined(with: .offset(y: 5)))
         .animation(Motion.small, value: spotify.track?.id)
