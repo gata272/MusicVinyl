@@ -46,11 +46,18 @@ extension LibraryItem {
 /// 棚から抜き出すアニメーションの開始位置に使う。
 struct PullSource<Content: View>: View {
     var onTap: (CGRect) -> Void
+    var accessibilityLabelText: String? = nil
+    var accessibilityHintText: String? = nil
     @State private var box = FrameBox()
     @ViewBuilder var content: Content
 
-    init(onTap: @escaping (CGRect) -> Void, @ViewBuilder content: () -> Content) {
+    init(onTap: @escaping (CGRect) -> Void,
+         accessibilityLabel: String? = nil,
+         accessibilityHint: String? = nil,
+         @ViewBuilder content: () -> Content) {
         self.onTap = onTap
+        self.accessibilityLabelText = accessibilityLabel
+        self.accessibilityHintText = accessibilityHint
         self.content = content()
     }
 
@@ -67,5 +74,10 @@ struct PullSource<Content: View>: View {
             }
             .contentShape(Rectangle())
             .onTapGesture { onTap(box.frame) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibilityLabelText ?? "")
+            .accessibilityHint(accessibilityHintText ?? "")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onTap(box.frame) }
     }
 }

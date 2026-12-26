@@ -3,7 +3,7 @@ import SwiftUI
 /// 共通トークン。色は白と黒を基調に、強い色は暖かい琥珀1色だけ。
 /// 盤とジャケットの色が主役なので、操作部品は静かに保つ。
 enum MVTheme {
-    /// 唯一の強調色（針先の灯りのような暖かい琥珀）
+    /// 唯一の強調色（針先の灯りのような暖かい琥珀）。世界観として残す
     static let accent = Color(red: 0.91, green: 0.70, blue: 0.42)
     /// ガラス部品の輪郭
     static let glassStroke = Color.white.opacity(0.18)
@@ -147,7 +147,7 @@ struct EmptyStateView: View {
                     .strokeBorder(foreground.opacity(0.10), lineWidth: 1)
                     .frame(width: 54, height: 54)
                 Image(systemName: icon)
-                    .font(.system(size: 26, weight: .light))
+                    .font(.title.weight(.light))
                     .foregroundStyle(foreground.opacity(0.85))
             }
             Text(title)

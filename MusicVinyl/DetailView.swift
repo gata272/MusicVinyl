@@ -107,10 +107,11 @@ struct DetailView: View {
             }
         }) {
             Image(systemName: "chevron.left")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.body.weight(.semibold))
                 .glassCircle(foreground: fg)
         }
         .buttonStyle(PressableStyle())
+        .accessibilityLabel("戻る")
     }
 
     /// 表紙と、その後ろから右へ滑り出るレコード盤。
@@ -134,7 +135,7 @@ struct DetailView: View {
                     ZStack {
                         Color(white: 0.2)
                         Image(systemName: "opticaldisc")
-                            .font(.system(size: 44))
+                            .font(.largeTitle)
                             .foregroundStyle(.white.opacity(0.4))
                     }
                 }
@@ -152,6 +153,7 @@ struct DetailView: View {
             .offset(x: discOut ? -jacketShift : 0)
         }
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
         .scaleEffect(discOut && !wide ? 0.92 : 1)
         .opacity(hideJacket ? 0 : 1)
         .background {
@@ -174,12 +176,6 @@ struct DetailView: View {
                 RadialGradient(colors: [Color(white: 0.13), Color(white: 0.04)],
                                center: .center,
                                startRadius: diameter * 0.1, endRadius: diameter * 0.5))
-            // 溝
-            ForEach(0..<9, id: \.self) { i in
-                Circle()
-                    .strokeBorder(Color.white.opacity(i % 2 == 0 ? 0.09 : 0.04), lineWidth: 1)
-                    .padding(diameter * (0.028 + CGFloat(i) * 0.026))
-            }
             // 光の反射帯
             Circle()
                 .fill(AngularGradient(stops: [
@@ -307,13 +303,13 @@ struct DetailView: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: "heart.fill")
-                    .font(.system(size: 10))
+                    .font(.caption2)
                     .foregroundStyle(fg.opacity(0.85))
                     .opacity(liked[row.id] == true ? 1 : 0)
                     .frame(width: 14)
                 if isCurrent {
                     Image(systemName: spotify.track?.isPlaying == true ? "waveform" : "pause.fill")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(fg)
                         .frame(width: 26)
                 } else {
@@ -353,6 +349,9 @@ struct DetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.99))
+        .accessibilityLabel("\(row.name)\(item.kind == .playlist ? "、\(row.artist)" : "")")
+        .accessibilityValue(isCurrent ? (spotify.track?.isPlaying == true ? "再生中" : "一時停止中") : durationText(row.durationMs))
+        .accessibilityHint("この曲から再生")
     }
 
     /// 再生を開始し、成功したら表紙を左へ寄せて盤を滑り出させ、遷移を予約する。
@@ -403,9 +402,10 @@ struct QueueView: View {
                 HStack {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.body.weight(.semibold))
                             .glassCircle()
                     }
+                    .accessibilityLabel("戻る")
                     Spacer()
                     Text("キュー")
                         .font(.headline)
@@ -416,20 +416,24 @@ struct QueueView: View {
                             Task { await spotify.setShuffle(!spotify.shuffleOn) }
                         } label: {
                             Image(systemName: "shuffle")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(spotify.shuffleOn ? .black : .white)
                                 .frame(width: 44, height: 44)
                                 .background(spotify.shuffleOn ? Color.white : Color.white.opacity(0.14), in: Circle())
                         }
+                        .accessibilityLabel("シャッフル")
+                        .accessibilityValue(spotify.shuffleOn ? "オン" : "オフ")
                         Button {
                             Task { await spotify.cycleRepeat() }
                         } label: {
                             Image(systemName: spotify.repeatMode == "track" ? "repeat.1" : "repeat")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(spotify.repeatMode == "off" ? .white : .black)
                                 .frame(width: 44, height: 44)
                                 .background(spotify.repeatMode == "off" ? Color.white.opacity(0.14) : Color.white, in: Circle())
                         }
+                        .accessibilityLabel("リピート")
+                        .accessibilityValue(spotify.repeatMode == "track" ? "1曲リピート" : spotify.repeatMode == "off" ? "オフ" : "全曲リピート")
                     }
                 }
                 .buttonStyle(PressableStyle())
@@ -465,7 +469,7 @@ struct QueueView: View {
                                             HStack(spacing: 8) {
                                                 if index == 0 {
                                                     Image(systemName: "waveform")
-                                                        .font(.system(size: 12, weight: .semibold))
+                                                        .font(.footnote.weight(.semibold))
                                                         .foregroundStyle(.white)
                                                 }
                                                 Text(row.name)

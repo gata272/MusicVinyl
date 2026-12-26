@@ -465,7 +465,7 @@ struct TurntableView: View {
 
     private func tintColor(brightness: CGFloat) -> Color {
         guard let c = artworkAverage else {
-            return Color(red: 0.45 * brightness, green: 0.16 * brightness, blue: 0.20 * brightness)
+            return Color(red: 0.14 * brightness, green: 0.30 * brightness, blue: 0.55 * brightness)
         }
         // 彩度を少し上げて盤らしい色に
         let maxC = max(c.r, c.g, c.b, 0.001)
@@ -485,23 +485,13 @@ struct TurntableView: View {
             var r = outer
             var i = 0
             while r > inner {
-                let isBand = i % 14 == 13 // 曲間の帯
                 let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
-                if isBand {
-                    // 帯は溝のない平らな部分として暗く落とす
-                    context.stroke(
-                        Path(ellipseIn: rect),
-                        with: .color(style == .whiteMarble
-                                     ? .black.opacity(0.14) : .black.opacity(0.30)),
-                        lineWidth: 3.6
-                    )
-                }
                 context.stroke(
                     Path(ellipseIn: rect),
-                    with: .color(grooveColor(isBand: isBand, index: i)),
-                    lineWidth: isBand ? 2.2 : 0.8
+                    with: .color(grooveColor(index: i)),
+                    lineWidth: 0.8
                 )
-                r -= isBand ? 5 : 2.6
+                r -= 2.6
                 i += 1
             }
             // リードイン（外周）とランアウト（ラベル手前）の太い溝
@@ -520,11 +510,11 @@ struct TurntableView: View {
         .allowsHitTesting(false)
     }
 
-    private func grooveColor(isBand: Bool, index: Int) -> Color {
+    private func grooveColor(index: Int) -> Color {
         if style == .whiteMarble {
-            return .black.opacity(isBand ? 0.10 : (index % 2 == 0 ? 0.05 : 0.025))
+            return .black.opacity(index % 2 == 0 ? 0.05 : 0.025)
         }
-        return .white.opacity(isBand ? 0.035 : (index % 2 == 0 ? 0.035 : 0.018))
+        return .white.opacity(index % 2 == 0 ? 0.035 : 0.018)
     }
 
     private func label(diameter: CGFloat) -> some View {

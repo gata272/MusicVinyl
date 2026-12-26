@@ -68,15 +68,15 @@ struct LibraryView: View {
 
     var body: some View {
         ZStack {
-            // 棚の壁。グリッドは深い赤の灯り、棚は静かな炭色。
+            // 棚の壁。グリッドは深い青の灯り、棚は静かな炭色。
             // 上に光、下に影を置いて奥行きを作る
             ZStack {
-                Color(red: 0.05, green: 0.03, blue: 0.03).ignoresSafeArea()
+                Color(red: 0.02, green: 0.03, blue: 0.05).ignoresSafeArea()
                 RadialGradient(
                     colors: viewMode == .shelf
                         ? [Color(white: 0.14), Color(white: 0.03)]
-                        : [Color(red: 0.42, green: 0.09, blue: 0.045),
-                           Color(red: 0.14, green: 0.025, blue: 0.02)],
+                        : [Color(red: 0.05, green: 0.14, blue: 0.42),
+                           Color(red: 0.02, green: 0.04, blue: 0.14)],
                     center: UnitPoint(x: 0.5, y: 0.30),
                     startRadius: 40, endRadius: 620
                 )
@@ -130,9 +130,11 @@ struct LibraryView: View {
                 }
             } label: {
                 Image(systemName: viewMode == .grid ? "square.grid.2x2" : "books.vertical")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body.weight(.medium))
                     .glassCircle()
             }
+            .accessibilityLabel("表示と並び替え")
+            .accessibilityValue("\(viewMode.rawValue)、\(sort.rawValue)")
 
             Spacer()
 
@@ -161,6 +163,7 @@ struct LibraryView: View {
                             }
                     }
                     .buttonStyle(PressableStyle(scale: 0.97))
+                    .accessibilityAddTraits(tab == t ? .isSelected : [])
                 }
             }
             .padding(3)
@@ -176,11 +179,12 @@ struct LibraryView: View {
                 }
             } label: {
                 Image(systemName: searching ? "xmark" : "magnifyingglass")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body.weight(.medium))
                     .contentTransition(.symbolEffect(.replace))
                     .glassCircle()
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel(searching ? "検索を閉じる" : "検索")
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
@@ -220,6 +224,7 @@ struct LibraryView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle())
+                .accessibilityLabel("検索語を消す")
             }
         }
         .padding(.leading, 16)
@@ -285,7 +290,7 @@ struct LibraryView: View {
                     ZStack {
                         Color.white.opacity(0.05 + Double(i % 3) * 0.015)
                         Image(systemName: "opticaldisc")
-                            .font(.system(size: 28, weight: .light))
+                            .font(.title.weight(.light))
                             .foregroundStyle(.white.opacity(0.14))
                     }
                     .aspectRatio(1, contentMode: .fit)
@@ -302,7 +307,7 @@ struct LibraryView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 2)], spacing: 2) {
                 ForEach(list) { item in
-                    PullSource { frame in onSelect(item, frame, false, 0, false) } content: {
+                    PullSource(onTap: { frame in onSelect(item, frame, false, 0, false) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") content: {
                         jacketImage(item)
                             .aspectRatio(1, contentMode: .fit)
                             .overlay {
@@ -361,7 +366,7 @@ struct LibraryView: View {
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
-                        PullSource { frame in onSelect(item, frame, true, t, false) } content: {
+                        PullSource(onTap: { frame in onSelect(item, frame, true, t, false) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") content: {
                             ShelfTilt(t: t) {
                                 shelfItem(item, width: width, t: t)
                             }
@@ -443,12 +448,12 @@ struct LibraryView: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(item.name)
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(1)
                     Text(item.subtitle)
-                        .font(.system(size: 10))
+                        .font(.caption2)
                         .opacity(0.85)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -487,7 +492,7 @@ struct LibraryView: View {
                         + itemWidth / 2 - shelfScrollOffset
                     let half = max(geo.size.width / 2, 1)
                     let t = max(-1, min(1, Double((centerX - half) / half)))
-                    PullSource { frame in onSelect(item, frame, true, t, true) } content: {
+                    PullSource(onTap: { frame in onSelect(item, frame, true, t, true) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") content: {
                         ShelfTilt(t: t, horizontal: true) {
                             shelfItemHorizontal(item, height: height, t: t)
                         }
@@ -587,12 +592,12 @@ struct LibraryView: View {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     Text(item.name)
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.caption2.weight(.bold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(1)
                     Text(item.subtitle)
-                        .font(.system(size: 10))
+                        .font(.caption2)
                         .opacity(0.85)
                         .lineLimit(1)
                         .truncationMode(.tail)

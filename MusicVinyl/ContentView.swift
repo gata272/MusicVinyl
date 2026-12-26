@@ -387,7 +387,7 @@ struct ContentView: View {
                         HStack(spacing: 5) {
                             if spotify.track?.isPlaying == true {
                                 Image(systemName: "waveform")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.caption2.weight(.semibold))
                                     .foregroundStyle(MVTheme.accent)
                                     .symbolEffect(.variableColor.iterative, isActive: true)
                             }
@@ -406,35 +406,40 @@ struct ContentView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(scale: 0.98))
+            .accessibilityLabel(spotify.track.map { "\($0.title)、\($0.artist)" } ?? "再生中の曲がありません")
+            .accessibilityHint("再生画面を開く")
 
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.title3.weight(.semibold))
                     .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel(spotify.track?.isPlaying == true ? "一時停止" : "再生")
             // 次の曲へは再生画面に戻らず1タップで
             Button {
                 Task { await spotify.next() }
             } label: {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.9))
                     .frame(width: 40, height: 44)
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel("次の曲")
             Button {
                 queueReturn = screen
                 go(to: .queue)
             } label: {
                 Image(systemName: "list.bullet")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(.white.opacity(0.9))
                     .frame(width: 40, height: 44)
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel("キュー")
         }
         .animation(Motion.small, value: spotify.track?.isPlaying)
         .padding(.leading, 10)
@@ -482,6 +487,8 @@ struct ContentView: View {
                         onNeedleLift: liftNeedle
                     )
                     .frame(width: side, height: side)
+                    // 盤・ジャケットのタップは操作ボタンと重複するため、VoiceOverでは操作部品に集約する
+                    .accessibilityHidden(true)
                     Spacer(minLength: 4)
                     trackInfo(compact: compact)
                         .frame(width: rowWidth, height: infoHeight, alignment: .topLeading)
@@ -523,10 +530,11 @@ struct ContentView: View {
                 go(to: .library)
             } label: {
                 Image(systemName: "square.grid.2x2")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body.weight(.medium))
                     .glassCircle()
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel("ライブラリ")
             VStack(alignment: .leading, spacing: 1) {
                 Text("MusicVinyl")
                     .font(.headline)
@@ -548,21 +556,23 @@ struct ContentView: View {
                     jacketFront.toggle()
                 } label: {
                     Image(systemName: jacketFront ? "opticaldisc" : "square.stack")
-                        .font(.system(size: 17, weight: .medium))
+                        .font(.body.weight(.medium))
                         .contentTransition(.symbolEffect(.replace))
                         .glassCircle(foreground: .white.opacity(0.92))
                 }
                 .buttonStyle(PressableStyle())
+                .accessibilityLabel(jacketFront ? "盤を前に出す" : "ジャケットを前に出す")
             }
             trackMenu
             Button {
                 showSettings = true
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.body.weight(.medium))
                     .glassCircle(foreground: .white.opacity(0.92))
             }
             .buttonStyle(PressableStyle())
+            .accessibilityLabel("設定")
         }
         .padding(.top, 6)
         .padding(.bottom, 2)
@@ -575,7 +585,7 @@ struct ContentView: View {
             if let track = spotify.track {
                 HStack(alignment: .center, spacing: 8) {
                     Text(track.title)
-                        .font(.system(size: 26, weight: .bold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -584,7 +594,7 @@ struct ContentView: View {
                         Task { await spotify.toggleLike() }
                     } label: {
                         Image(systemName: spotify.isLiked == true ? "heart.fill" : "heart")
-                            .font(.system(size: 19, weight: .medium))
+                            .font(.title3.weight(.medium))
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(spotify.isLiked == true
                                              ? MVTheme.accent : .white.opacity(0.75))
@@ -592,6 +602,8 @@ struct ContentView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableStyle())
+                    .accessibilityLabel(spotify.isLiked == true ? "いいね解除" : "いいね")
+                    .accessibilityValue(spotify.isLiked == true ? "いいね済み" : "")
                     .animation(Motion.small, value: spotify.isLiked)
                 }
                 // アーティスト—アルバム行タップでアルバム詳細へ（1タップ）
@@ -604,7 +616,7 @@ struct ContentView: View {
                             .lineLimit(1)
                         if track.albumID != nil {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.caption2.weight(.semibold))
                                 .opacity(0.6)
                         }
                     }
@@ -612,15 +624,19 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableStyle(scale: 0.99))
+                .accessibilityHint(track.albumID != nil ? "アルバム詳細を開く" : "")
                 if showLyrics && !compact {
                     lyricLine(track: track)
                         .contentShape(Rectangle())
                         .onTapGesture { showFullLyrics = true }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("全歌詞を開く")
                 }
                 if !compact, let next = spotify.nextTrackTitle {
                     HStack(spacing: 4) {
                         Image(systemName: "forward.end")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                         Text(next)
                             .lineLimit(1)
                     }
@@ -757,6 +773,15 @@ struct ContentView: View {
                     )
                 }
                 .frame(height: 26)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("再生位置")
+                .accessibilityValue("\(timeText(ms: Int(fraction * Double(duration)))) / \(timeText(ms: duration))")
+                .accessibilityAdjustableAction { direction in
+                    guard duration > 0 else { return }
+                    let delta = direction == .increment ? 10_000 : -10_000
+                    let target = min(max(progress + delta, 0), duration)
+                    Task { await spotify.seek(positionMs: target) }
+                }
                 HStack {
                     Text(timeText(ms: Int(fraction * Double(duration))))
                     Spacer()
@@ -810,9 +835,10 @@ struct ContentView: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.body.weight(.semibold))
                 .glassCircle(foreground: .white.opacity(0.92))
         }
+        .accessibilityLabel("曲のメニュー")
     }
 
     /// 再生中アルバムの詳細へ。曲情報行と…メニューの共通導線
@@ -837,23 +863,26 @@ struct ContentView: View {
                 Task { await spotify.setShuffle(!spotify.shuffleOn) }
             } label: {
                 Image(systemName: "shuffle")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(spotify.shuffleOn ? .black : .white.opacity(0.85))
                     .frame(width: 44, height: 44)
                     .background(spotify.shuffleOn ? Color.white : Color.clear, in: Circle())
             }
+            .accessibilityLabel("シャッフル")
+            .accessibilityValue(spotify.shuffleOn ? "オン" : "オフ")
             Spacer(minLength: 0)
             Button {
                 Task { await spotify.previous() }
             } label: {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: 24))
+                    .font(.title2)
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 60)
             }
+            .accessibilityLabel("前の曲")
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
-                    .font(.system(size: 31, weight: .semibold))
+                    .font(.largeTitle.weight(.semibold))
                     .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.black)
                     .frame(width: 68, height: 68)
@@ -864,34 +893,39 @@ struct ContentView: View {
                     .overlay(Circle().strokeBorder(.white.opacity(0.5), lineWidth: 1))
                     .shadow(color: .black.opacity(0.40), radius: 12, y: 5)
             }
+            .accessibilityLabel(spotify.track?.isPlaying == true ? "一時停止" : "再生")
             .padding(.horizontal, 6)
             Button {
                 Task { await spotify.next() }
             } label: {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 24))
+                    .font(.title2)
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 60)
             }
+            .accessibilityLabel("次の曲")
             Spacer(minLength: 0)
             Button {
                 Task { await spotify.cycleRepeat() }
             } label: {
                 Image(systemName: spotify.repeatMode == "track" ? "repeat.1" : "repeat")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(spotify.repeatMode == "off" ? .white.opacity(0.85) : .black)
                     .frame(width: 44, height: 44)
                     .background(spotify.repeatMode == "off" ? Color.clear : Color.white, in: Circle())
             }
+            .accessibilityLabel("リピート")
+            .accessibilityValue(spotify.repeatMode == "track" ? "1曲リピート" : spotify.repeatMode == "off" ? "オフ" : "全曲リピート")
             Button {
                 queueReturn = .player
                 go(to: .queue)
             } label: {
                 Image(systemName: "list.bullet")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.body.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(width: 44, height: 44)
             }
+            .accessibilityLabel("キュー")
         }
         .buttonStyle(PressableStyle())
         .animation(Motion.small, value: spotify.shuffleOn)
@@ -1489,12 +1523,12 @@ struct SpineQuadModifier: AnimatableModifier {
                 if textFade > 0 {
                     HStack(spacing: 6) {
                         Text(title)
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.caption2.weight(.bold))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .layoutPriority(1)
                         Text(subtitle)
-                            .font(.system(size: 10))
+                            .font(.caption2)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .opacity(subtitleOpacity)
@@ -1622,6 +1656,9 @@ private struct FullLyricsView: View {
                                     .onTapGesture {
                                         Task { await spotify.seek(positionMs: line.timeMs) }
                                     }
+                                    .accessibilityAddTraits(.isButton)
+                                    .accessibilityHint("この位置へシーク")
+                                    .accessibilityValue(index == current ? "再生中" : "")
                                     .id(index)
                             }
                         }
