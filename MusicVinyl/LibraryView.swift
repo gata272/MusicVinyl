@@ -9,6 +9,8 @@ struct LibraryView: View {
     /// 横向き棚かどうか
     var onSelect: (LibraryItem, CGRect, Bool, Double, Bool) -> Void
     var onOpenSettings: () -> Void
+    /// 左端スワイプで再生画面へ戻る
+    var onBack: () -> Void = {}
     /// 抜き出し中の項目キー。主役の元位置は空ける
     var pulledKey: String? = nil
     /// 棚の周囲を消す。画面端のアルバムを戻す際に前後が跳ぶ部分だけ
@@ -33,6 +35,7 @@ struct LibraryView: View {
     @State private var loadedOnce = false
 
     @State private var searching = false
+    @FocusState private var searchFocused: Bool
     @State private var query = ""
     @State private var searchResults: [LibraryItem] = []
     @State private var searchTask: Task<Void, Never>?
@@ -65,15 +68,24 @@ struct LibraryView: View {
 
     var body: some View {
         ZStack {
-            // 深い赤の背景（棚の壁）
-            RadialGradient(
-                colors: viewMode == .shelf
-                    ? [Color(white: 0.13), Color(white: 0.02)]
-                    : [Color(red: 0.48, green: 0.10, blue: 0.05),
-                       Color(red: 0.20, green: 0.03, blue: 0.02)],
-                center: .center, startRadius: 60, endRadius: 620
-            )
-            .ignoresSafeArea()
+            // 棚の壁。グリッドは深い赤の灯り、棚は静かな炭色。
+            // 上に光、下に影を置いて奥行きを作る
+            ZStack {
+                Color(red: 0.05, green: 0.03, blue: 0.03).ignoresSafeArea()
+                RadialGradient(
+                    colors: viewMode == .shelf
+                        ? [Color(white: 0.14), Color(white: 0.03)]
+                        : [Color(red: 0.42, green: 0.09, blue: 0.045),
+                           Color(red: 0.14, green: 0.025, blue: 0.02)],
+                    center: UnitPoint(x: 0.5, y: 0.30),
+                    startRadius: 40, endRadius: 620
+                )
+                .ignoresSafeArea()
+                LinearGradient(colors: [.white.opacity(0.05), .clear, .black.opacity(0.45)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+            }
+            .animation(Motion.ambient, value: viewMode)
 
             VStack(spacing: 0) {
                 topBar
@@ -90,6 +102,7 @@ struct LibraryView: View {
                     .clipped() // 棚ジャケットのはみ出しを上部バーへ出さない
             }
         }
+        .edgeSwipeBack(onBack)
         .task {
             if !loadedOnce {
                 loadedOnce = true
@@ -118,10 +131,7 @@ struct LibraryView: View {
             } label: {
                 Image(systemName: viewMode == .grid ? "square.grid.2x2" : "books.vertical")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    .glassCircle()
             }
 
             Spacer()
@@ -141,7 +151,7 @@ struct LibraryView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(tab == t ? .black : .white.opacity(0.85))
                             .padding(.horizontal, 16)
-                            .frame(minWidth: 76, minHeight: 36)
+                            .frame(minWidth: 76, minHeight: 38)
                             .contentShape(Capsule())
                             .background {
                                 if tab == t {
@@ -168,10 +178,7 @@ struct LibraryView: View {
                 Image(systemName: searching ? "xmark" : "magnifyingglass")
                     .font(.system(size: 16, weight: .medium))
                     .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    .glassCircle()
             }
             .buttonStyle(PressableStyle())
         }
@@ -187,6 +194,9 @@ struct LibraryView: View {
             TextField("アルバム・プレイリストを検索", text: $query)
                 .foregroundStyle(.white)
                 .autocorrectionDisabled()
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onAppear { searchFocused = true }
                 .onChange(of: query) { _, newValue in
                     searchTask?.cancel()
                     let q = newValue.trimmingCharacters(in: .whitespaces)
@@ -199,9 +209,22 @@ struct LibraryView: View {
                         searchResults = results
                     }
                 }
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searchResults = []
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.white.opacity(0.45))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle())
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.leading, 16)
+        .padding(.trailing, 6)
+        .frame(minHeight: MVTheme.tapSize)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
         .padding(.horizontal, 16)
@@ -225,9 +248,7 @@ struct LibraryView: View {
                 buttonTitle: "Spotifyに再接続"
             ) { spotify.connect() }
         } else if loading && albums.isEmpty && playlists.isEmpty {
-            Spacer()
-            ProgressView().tint(.white)
-            Spacer()
+            loadingGrid
         } else if searching {
             if searchResults.isEmpty {
                 messageView(title: query.count < 2 ? "検索" : "見つかりません",
@@ -248,25 +269,29 @@ struct LibraryView: View {
     }
 
     private func messageView(title: String, body: String, buttonTitle: String?, action: (() -> Void)?) -> some View {
-        VStack(spacing: 10) {
+        VStack {
             Spacer()
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(.white)
-            Text(body)
-                .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.65))
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 36)
-            if let buttonTitle, let action {
-                Button(buttonTitle, action: action)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 10)
-                    .background(.white, in: Capsule())
-                    .padding(.top, 6)
+            EmptyStateView(icon: "opticaldisc", title: title, message: body,
+                           buttonTitle: buttonTitle, action: action)
+            Spacer()
+        }
+    }
+
+    /// 読み込み中はジャケットの並びの形だけ先に見せる
+    private var loadingGrid: some View {
+        VStack(spacing: 18) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 2)], spacing: 2) {
+                ForEach(0..<12, id: \.self) { i in
+                    ZStack {
+                        Color.white.opacity(0.05 + Double(i % 3) * 0.015)
+                        Image(systemName: "opticaldisc")
+                            .font(.system(size: 28, weight: .light))
+                            .foregroundStyle(.white.opacity(0.14))
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                }
             }
+            ProgressView().tint(.white)
             Spacer()
         }
     }
@@ -280,6 +305,16 @@ struct LibraryView: View {
                     PullSource { frame in onSelect(item, frame, false, 0, false) } content: {
                         jacketImage(item)
                             .aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                // ジャケットの壁に奥行きを付ける下影と輪郭
+                                LinearGradient(colors: [.clear, .black.opacity(0.18)],
+                                               startPoint: .center, endPoint: .bottom)
+                                    .allowsHitTesting(false)
+                            }
+                            .overlay {
+                                Rectangle().strokeBorder(.white.opacity(0.07), lineWidth: 0.5)
+                                    .allowsHitTesting(false)
+                            }
                     }
                     .opacity(cellOpacity(item))
                     .animation(.easeOut(duration: 0.25), value: fadeOthers)

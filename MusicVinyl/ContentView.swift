@@ -127,7 +127,9 @@ struct ContentView: View {
                 LibraryView(spotify: spotify, onSelect: { item, frame, isShelf, t, horizontal in
                     pullOut(item: item, sourceFrame: frame, isShelf: isShelf, t: t,
                             horizontal: horizontal)
-                }, onOpenSettings: { showSettings = true }, pulledKey: pulledKey, fadeOthers: pullFadeOthers)
+                }, onOpenSettings: { showSettings = true },
+                   onBack: { go(to: .player) },
+                   pulledKey: pulledKey, fadeOthers: pullFadeOthers)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()
                 .opacity(screen == .library || pull != nil ? 1 : 0)
@@ -382,10 +384,18 @@ struct ContentView: View {
                     .overlay(Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1))
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(spotify.track?.title ?? "再生中の曲がありません")
+                        HStack(spacing: 5) {
+                            if spotify.track?.isPlaying == true {
+                                Image(systemName: "waveform")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(MVTheme.accent)
+                                    .symbolEffect(.variableColor.iterative, isActive: true)
+                            }
+                            Text(spotify.track?.title ?? "再生中の曲がありません")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
-                            .lineLimit(1)
+                                .lineLimit(1)
+                        }
                         Text(spotify.track?.artist ?? spotify.status)
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.65))
@@ -403,6 +413,16 @@ struct ContentView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
+            }
+            .buttonStyle(PressableStyle())
+            // 次の曲へは再生画面に戻らず1タップで
+            Button {
+                Task { await spotify.next() }
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 40, height: 44)
             }
             .buttonStyle(PressableStyle())
             Button {
@@ -438,7 +458,7 @@ struct ContentView: View {
                     : geo.size.width
                 let rowWidth = layoutWidth - 44
                 let compact = geo.size.height < 520
-                let infoHeight: CGFloat = compact ? 92 : 142
+                let infoHeight: CGFloat = compact ? (spotify.track == nil ? 124 : 92) : 150
                 let reserved: CGFloat = 48 + infoHeight + 54 + 112 + 20
                 let side = max(170, min(layoutWidth - 40, geo.size.height - reserved))
                 VStack(spacing: 0) {
@@ -491,29 +511,7 @@ struct ContentView: View {
     // MARK: - 背景
 
     private var background: some View {
-        // 画像をZStackに直接置くと、ジャケットの元サイズが
-        // レイアウト全体を押し広げて見切れる。overlayで重ねる。
-        Color.black
-            .ignoresSafeArea()
-            .overlay {
-                if let artwork = spotify.artwork {
-                    Image(uiImage: artwork)
-                        .resizable()
-                        .scaledToFill()
-                        .blur(radius: 70)
-                        .opacity(0.55)
-                        .id(spotify.track?.id ?? "")
-                        .transition(.opacity)
-                }
-            }
-            .overlay {
-                LinearGradient(
-                    colors: [.black.opacity(0.25), .black.opacity(0.72)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .ignoresSafeArea()
-            }
-            .clipped()
+        AmbientBackground(artwork: spotify.artwork, dim: 0.42)
             .animation(Motion.ambient, value: spotify.track?.id)
     }
 
@@ -526,19 +524,23 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "square.grid.2x2")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    .glassCircle()
             }
             .buttonStyle(PressableStyle())
             VStack(alignment: .leading, spacing: 1) {
                 Text("MusicVinyl")
                     .font(.headline)
+                    .tracking(0.4)
                     .foregroundStyle(.white)
-                Text(spotify.status)
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.55))
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(spotify.isConnected ? MVTheme.accent : .white.opacity(0.35))
+                        .frame(width: 5, height: 5)
+                    Text(spotify.status)
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.55))
+                        .lineLimit(1)
+                }
             }
             Spacer()
             if showJacket {
@@ -548,10 +550,7 @@ struct ContentView: View {
                     Image(systemName: jacketFront ? "opticaldisc" : "square.stack")
                         .font(.system(size: 17, weight: .medium))
                         .contentTransition(.symbolEffect(.replace))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .frame(width: 40, height: 40)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                        .glassCircle(foreground: .white.opacity(0.92))
                 }
                 .buttonStyle(PressableStyle())
             }
@@ -561,10 +560,7 @@ struct ContentView: View {
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                    .glassCircle(foreground: .white.opacity(0.92))
             }
             .buttonStyle(PressableStyle())
         }
@@ -577,25 +573,60 @@ struct ContentView: View {
     private func trackInfo(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             if let track = spotify.track {
-                Text(track.title)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(track.artist + (track.albumName.isEmpty ? "" : " — \(track.albumName)"))
-                    .font(.subheadline)
+                HStack(alignment: .center, spacing: 8) {
+                    Text(track.title)
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    // いいねは…メニューを開かず1タップで
+                    Button {
+                        Task { await spotify.toggleLike() }
+                    } label: {
+                        Image(systemName: spotify.isLiked == true ? "heart.fill" : "heart")
+                            .font(.system(size: 19, weight: .medium))
+                            .contentTransition(.symbolEffect(.replace))
+                            .foregroundStyle(spotify.isLiked == true
+                                             ? MVTheme.accent : .white.opacity(0.75))
+                            .frame(width: MVTheme.tapSize, height: MVTheme.tapSize)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle())
+                    .animation(Motion.small, value: spotify.isLiked)
+                }
+                // アーティスト—アルバム行タップでアルバム詳細へ（1タップ）
+                Button {
+                    openCurrentAlbum()
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(track.artist + (track.albumName.isEmpty ? "" : " — \(track.albumName)"))
+                            .font(.subheadline)
+                            .lineLimit(1)
+                        if track.albumID != nil {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .opacity(0.6)
+                        }
+                    }
                     .foregroundStyle(.white.opacity(0.65))
-                    .lineLimit(1)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle(scale: 0.99))
                 if showLyrics && !compact {
                     lyricLine(track: track)
                         .contentShape(Rectangle())
                         .onTapGesture { showFullLyrics = true }
                 }
                 if !compact, let next = spotify.nextTrackTitle {
-                    Text("次: \(next)")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1)
-                        .padding(.top, 2)
+                    HStack(spacing: 4) {
+                        Image(systemName: "forward.end")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(next)
+                            .lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.45))
+                    .padding(.top, 2)
                 }
             } else if spotify.isConnected {
                 Text("再生中の曲がありません")
@@ -604,13 +635,42 @@ struct ContentView: View {
                 Text("Spotifyで再生を始めると、針が落ちて盤が回ります")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.6))
+                Button {
+                    go(to: .library)
+                } label: {
+                    Label("ライブラリから選ぶ", systemImage: "square.grid.2x2")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: MVTheme.tapSize)
+                        .background(.white, in: Capsule())
+                }
+                .buttonStyle(PressableStyle(scale: 0.97))
+                .padding(.top, 8)
             } else {
                 Text("Spotify未接続")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.white)
-                Text("右上の歯車から、MusicRainと同じClient IDで接続できます")
+                Text("MusicRainと同じClient IDで接続できます")
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.6))
+                // 設定を開かずここから直接接続（Client ID未入力なら設定へ）
+                Button {
+                    if spotify.clientID.trimmingCharacters(in: .whitespaces).isEmpty {
+                        showSettings = true
+                    } else {
+                        spotify.connect()
+                    }
+                } label: {
+                    Label("Spotifyに接続", systemImage: "link")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 18)
+                        .frame(minHeight: MVTheme.tapSize)
+                        .background(.white, in: Capsule())
+                }
+                .buttonStyle(PressableStyle(scale: 0.97))
+                .padding(.top, 8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -627,16 +687,21 @@ struct ContentView: View {
                 if lyrics.trackID == track.id,
                    let index = lyrics.currentIndex(progressMs: progress),
                    case .synced(let lines) = lyrics.state {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(.white.opacity(0.95))
-                            .lineLimit(1)
-                        if index + 1 < lines.count {
-                            Text(lines[index + 1].text)
-                                .font(.footnote)
-                                .foregroundStyle(.white.opacity(0.45))
+                    HStack(alignment: .top, spacing: 10) {
+                        Capsule()
+                            .fill(MVTheme.accent)
+                            .frame(width: 3)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(lines[index].text.isEmpty ? "♪" : lines[index].text)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.97))
                                 .lineLimit(1)
+                            if index + 1 < lines.count {
+                                Text(lines[index + 1].text)
+                                    .font(.footnote)
+                                    .foregroundStyle(.white.opacity(0.45))
+                                    .lineLimit(1)
+                            }
                         }
                     }
                 } else {
@@ -668,9 +733,12 @@ struct ContentView: View {
                         Capsule().fill(.white)
                             .frame(width: geo.size.width * fraction)
                         Circle().fill(.white)
-                            .frame(width: 13, height: 13)
-                            .offset(x: geo.size.width * fraction - 6.5)
+                            .frame(width: seekDragFraction == nil ? 13 : 19,
+                                   height: seekDragFraction == nil ? 13 : 19)
+                            .offset(x: geo.size.width * fraction
+                                    - (seekDragFraction == nil ? 6.5 : 9.5))
                             .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+                            .animation(Motion.small, value: seekDragFraction == nil)
                     }
                     .frame(height: 5)
                     .frame(maxHeight: .infinity)
@@ -715,17 +783,9 @@ struct ContentView: View {
                 Label(spotify.isLiked == true ? "いいね解除" : "いいね",
                       systemImage: spotify.isLiked == true ? "heart.slash" : "heart")
             }
-            if let albumID = spotify.track?.albumID {
+            if spotify.track?.albumID != nil {
                 Button {
-                    Task {
-                        if let item = await spotify.fetchAlbumItem(id: albumID) {
-                            pullSource = nil
-                            pulledKey = nil
-                            detailJacketHidden = false
-                            selectedItem = item
-                            go(to: .detail)
-                        }
-                    }
+                    openCurrentAlbum()
                 } label: {
                     Label("アルバムに移動", systemImage: "opticaldisc")
                 }
@@ -751,10 +811,21 @@ struct ContentView: View {
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-                .frame(width: 40, height: 40)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                .glassCircle(foreground: .white.opacity(0.92))
+        }
+    }
+
+    /// 再生中アルバムの詳細へ。曲情報行と…メニューの共通導線
+    private func openCurrentAlbum() {
+        guard let albumID = spotify.track?.albumID else { return }
+        Task {
+            if let item = await spotify.fetchAlbumItem(id: albumID) {
+                pullSource = nil
+                pulledKey = nil
+                detailJacketHidden = false
+                selectedItem = item
+                go(to: .detail)
+            }
         }
     }
 
@@ -768,7 +839,7 @@ struct ContentView: View {
                 Image(systemName: "shuffle")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(spotify.shuffleOn ? .black : .white.opacity(0.85))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .background(spotify.shuffleOn ? Color.white : Color.clear, in: Circle())
             }
             Spacer(minLength: 0)
@@ -782,12 +853,16 @@ struct ContentView: View {
             }
             Button(action: togglePlayPause) {
                 Image(systemName: spotify.track?.isPlaying == true ? "pause.fill" : "play.fill")
-                    .font(.system(size: 30, weight: .semibold))
+                    .font(.system(size: 31, weight: .semibold))
                     .contentTransition(.symbolEffect(.replace))
                     .foregroundStyle(.black)
-                    .frame(width: 64, height: 64)
-                    .background(.white, in: Circle())
-                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                    .frame(width: 68, height: 68)
+                    .background(
+                        LinearGradient(colors: [.white, Color(white: 0.88)],
+                                       startPoint: .top, endPoint: .bottom),
+                        in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.5), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.40), radius: 12, y: 5)
             }
             .padding(.horizontal, 6)
             Button {
@@ -805,7 +880,7 @@ struct ContentView: View {
                 Image(systemName: spotify.repeatMode == "track" ? "repeat.1" : "repeat")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(spotify.repeatMode == "off" ? .white.opacity(0.85) : .black)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .background(spotify.repeatMode == "off" ? Color.clear : Color.white, in: Circle())
             }
             Button {
@@ -815,7 +890,7 @@ struct ContentView: View {
                 Image(systemName: "list.bullet")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
             }
         }
         .buttonStyle(PressableStyle())
@@ -1460,7 +1535,7 @@ private struct SettingsView: View {
                     Text(spotify.status)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Text("MusicRainと同じClient IDがそのまま使えます。Redirect URIもMusicRain用の glassrain://callback を流用するので、Spotify側の登録変更は不要です。ライブラリ表示にはプレイリスト読み取り権限が追加されているため、v1から更新した場合は一度接続し直してください。")
+                    Text("MusicRainと同じClient ID・Redirect URI（glassrain://callback）がそのまま使えます。v1から更新した場合は一度接続し直してください。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1481,7 +1556,7 @@ private struct SettingsView: View {
                     Toggle("歌詞（LRCLIB）", isOn: $showLyrics)
                 }
                 Section {
-                    Text("盤をタップで再生/一時停止、盤を回すとスクラッチでシーク（1回転=15秒）、ジャケットをタップで前に出ます。「おまかせ」では曲ごとに模様（ブラック／グリッター／スプラッター／マーブル／ホワイトマーブル／カラー）が変わります。")
+                    Text("盤タップで再生/一時停止、盤を回すとスクラッチでシーク、ジャケットタップで前に出ます。左端スワイプで前の画面へ戻れます。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -1506,19 +1581,7 @@ private struct FullLyricsView: View {
 
     var body: some View {
         ZStack {
-            Color.black
-                .ignoresSafeArea()
-                .overlay {
-                    if let artwork = spotify.artwork {
-                        Image(uiImage: artwork)
-                            .resizable()
-                            .scaledToFill()
-                            .blur(radius: 80)
-                            .opacity(0.5)
-                    }
-                }
-                .overlay { Color.black.opacity(0.45).ignoresSafeArea() }
-                .clipped()
+            AmbientBackground(artwork: spotify.artwork, dim: 0.52)
 
             VStack(spacing: 0) {
                 VStack(spacing: 3) {
@@ -1603,7 +1666,8 @@ private struct FullLyricsView: View {
     private func message(_ text: String) -> some View {
         VStack {
             Spacer()
-            Text(text).foregroundStyle(.white.opacity(0.65))
+            EmptyStateView(icon: "text.quote", title: text,
+                           message: "再生中の曲に合わせて歌詞が表示されます。")
             Spacer()
         }
     }

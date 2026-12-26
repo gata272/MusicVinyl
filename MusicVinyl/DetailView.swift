@@ -27,12 +27,22 @@ struct DetailView: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(
-                colors: isLight
-                    ? [background, Color(white: 0.93), Color(white: 0.82)]
-                    : [background, background.opacity(0.55), .black.opacity(0.85)],
-                startPoint: .top, endPoint: .bottom
-            )
+            ZStack {
+                LinearGradient(
+                    colors: isLight
+                        ? [background, Color(white: 0.93), Color(white: 0.82)]
+                        : [background, background.opacity(0.55), .black.opacity(0.85)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                // ジャケットの後ろの灯り
+                RadialGradient(
+                    colors: [(isLight ? Color.white : background).opacity(0.35), .clear],
+                    center: UnitPoint(x: 0.5, y: 0.30),
+                    startRadius: 30, endRadius: 380
+                )
+                LinearGradient(colors: [.clear, .black.opacity(isLight ? 0.06 : 0.35)],
+                               startPoint: .center, endPoint: .bottom)
+            }
             .ignoresSafeArea()
 
             GeometryReader { geo in
@@ -71,6 +81,13 @@ struct DetailView: View {
                 }
             }
         }
+        .edgeSwipeBack {
+            onBack()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 650_000_000)
+                discOut = false
+            }
+        }
         .task(id: item.id) {
             loading = true
             tracks = await spotify.fetchTracks(of: item)
@@ -91,10 +108,7 @@ struct DetailView: View {
         }) {
             Image(systemName: "chevron.left")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(fg)
-                .frame(width: 40, height: 40)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                .glassCircle(foreground: fg)
         }
         .buttonStyle(PressableStyle())
     }
@@ -126,13 +140,14 @@ struct DetailView: View {
                 }
             }
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(
-                // 光沢
-                LinearGradient(colors: [.white.opacity(0.20), .clear, .clear],
-                               startPoint: .topLeading, endPoint: .center)
+            .jacketFinish()
+            .overlay(alignment: .leading) {
+                LinearGradient(colors: [.black.opacity(0.35), .white.opacity(0.10), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(width: size * 0.04)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            )
+                    .allowsHitTesting(false)
+            }
             .shadow(color: .black.opacity(0.55), radius: 26, x: 0, y: 16)
             .offset(x: discOut ? -jacketShift : 0)
         }
@@ -155,13 +170,27 @@ struct DetailView: View {
     /// 滑り出るレコード盤。再生画面と同じ黒盤＋ジャケット画像のラベル
     private func disc(diameter: CGFloat) -> some View {
         ZStack {
-            Circle().fill(Color(white: 0.05))
+            Circle().fill(
+                RadialGradient(colors: [Color(white: 0.13), Color(white: 0.04)],
+                               center: .center,
+                               startRadius: diameter * 0.1, endRadius: diameter * 0.5))
             // 溝
-            ForEach(0..<6, id: \.self) { i in
+            ForEach(0..<9, id: \.self) { i in
                 Circle()
-                    .strokeBorder(Color.white.opacity(i % 2 == 0 ? 0.10 : 0.05), lineWidth: 1)
-                    .padding(diameter * (0.035 + CGFloat(i) * 0.038))
+                    .strokeBorder(Color.white.opacity(i % 2 == 0 ? 0.09 : 0.04), lineWidth: 1)
+                    .padding(diameter * (0.028 + CGFloat(i) * 0.026))
             }
+            // 光の反射帯
+            Circle()
+                .fill(AngularGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .white.opacity(0.13), location: 0.10),
+                    .init(color: .clear, location: 0.24),
+                    .init(color: .clear, location: 0.55),
+                    .init(color: .white.opacity(0.08), location: 0.64),
+                    .init(color: .clear, location: 0.78),
+                ], center: .center))
+                .blendMode(.screen)
             // ラベル
             Circle().fill(background)
                 .frame(width: diameter * 0.46, height: diameter * 0.46)
@@ -181,9 +210,13 @@ struct DetailView: View {
     }
 
     private var titleBlock: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 4) {
+            Text(item.kind == .album ? "アルバム" : "プレイリスト")
+                .font(.caption2.weight(.semibold))
+                .tracking(2)
+                .foregroundStyle(fg.opacity(0.5))
             Text(item.name)
-                .font(.title3.weight(.bold))
+                .font(.title2.weight(.bold))
                 .foregroundStyle(fg)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -206,12 +239,13 @@ struct DetailView: View {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 Task { await startPlay(offset: 0) }
             } label: {
-                Text("再生")
+                Label("再生", systemImage: "play.fill")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(fg)
+                    .foregroundStyle(isLight ? .white : .black)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .overlay(Capsule().strokeBorder(fg.opacity(0.55), lineWidth: 1.2))
+                    .frame(minHeight: MVTheme.tapSize)
+                    .background(fg, in: Capsule())
+                    .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
             }
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -220,12 +254,13 @@ struct DetailView: View {
                     await startPlay(offset: tracks.isEmpty ? 0 : Int.random(in: 0..<tracks.count))
                 }
             } label: {
-                Text("シャッフル再生")
+                Label("シャッフル", systemImage: "shuffle")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(fg)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .overlay(Capsule().strokeBorder(fg.opacity(0.55), lineWidth: 1.2))
+                    .frame(minHeight: MVTheme.tapSize)
+                    .background(fg.opacity(0.10), in: Capsule())
+                    .overlay(Capsule().strokeBorder(fg.opacity(0.35), lineWidth: 1))
             }
         }
         .buttonStyle(PressableStyle(scale: 0.97))
@@ -234,16 +269,29 @@ struct DetailView: View {
     private var trackList: some View {
         ScrollView {
             if loading {
-                ProgressView().tint(fg).padding(.top, 30)
+                VStack(spacing: 14) {
+                    ProgressView().tint(fg)
+                    Text("曲リストを読み込んでいます")
+                        .font(.footnote)
+                        .foregroundStyle(fg.opacity(0.55))
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 36)
             } else if tracks.isEmpty {
-                Text("曲リストを取得できませんでした")
-                    .font(.subheadline)
-                    .foregroundStyle(fg.opacity(0.6))
-                    .padding(.top, 30)
+                EmptyStateView(icon: "music.note.list",
+                               title: "曲リストを取得できませんでした",
+                               message: "接続を確認して、もう一度開いてください。",
+                               foreground: fg)
+                    .padding(.top, 24)
             } else {
                 LazyVStack(spacing: 0) {
-                    ForEach(tracks) { row in
+                    ForEach(Array(tracks.enumerated()), id: \.element.id) { index, row in
                         trackRow(row)
+                        if index < tracks.count - 1 {
+                            Divider()
+                                .overlay(fg.opacity(0.10))
+                                .padding(.leading, 58)
+                        }
                     }
                 }
                 .padding(.bottom, 96)
@@ -291,10 +339,17 @@ struct DetailView: View {
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(fg.opacity(0.55))
             }
-            .padding(.vertical, 9)
+            .padding(.vertical, 10)
             .padding(.horizontal, 8)
             .background(isCurrent ? fg.opacity(0.12) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .leading) {
+                if isCurrent {
+                    Capsule().fill(MVTheme.accent)
+                        .frame(width: 3)
+                        .padding(.vertical, 8)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.99))
@@ -342,29 +397,14 @@ struct QueueView: View {
 
     var body: some View {
         ZStack {
-            Color.black
-                .ignoresSafeArea()
-                .overlay {
-                    if let artwork = spotify.artwork {
-                        Image(uiImage: artwork)
-                            .resizable()
-                            .scaledToFill()
-                            .blur(radius: 80)
-                            .opacity(0.5)
-                    }
-                }
-                .overlay { Color.black.opacity(0.45).ignoresSafeArea() }
-                .clipped()
+            AmbientBackground(artwork: spotify.artwork, dim: 0.50)
 
             VStack(spacing: 0) {
                 HStack {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
-                            .background(.ultraThinMaterial, in: Circle())
-                            .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
+                            .glassCircle()
                     }
                     Spacer()
                     Text("キュー")
@@ -378,7 +418,7 @@ struct QueueView: View {
                             Image(systemName: "shuffle")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(spotify.shuffleOn ? .black : .white)
-                                .frame(width: 40, height: 40)
+                                .frame(width: 44, height: 44)
                                 .background(spotify.shuffleOn ? Color.white : Color.white.opacity(0.14), in: Circle())
                         }
                         Button {
@@ -387,7 +427,7 @@ struct QueueView: View {
                             Image(systemName: spotify.repeatMode == "track" ? "repeat.1" : "repeat")
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(spotify.repeatMode == "off" ? .white : .black)
-                                .frame(width: 40, height: 40)
+                                .frame(width: 44, height: 44)
                                 .background(spotify.repeatMode == "off" ? Color.white.opacity(0.14) : Color.white, in: Circle())
                         }
                     }
@@ -414,9 +454,10 @@ struct QueueView: View {
                             if loading {
                                 ProgressView().tint(.white).padding(.top, 40)
                             } else if rows.isEmpty {
-                                Text("キューが空です")
-                                    .foregroundStyle(.white.opacity(0.65))
-                                    .padding(.top, 40)
+                                EmptyStateView(icon: "list.bullet",
+                                               title: "キューが空です",
+                                               message: "再生を始めると、次に流れる曲がここに並びます。")
+                                    .padding(.top, 48)
                             } else {
                                 LazyVStack(alignment: .leading, spacing: 0) {
                                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -439,7 +480,13 @@ struct QueueView: View {
                                         }
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.vertical, 11)
-                                        Divider().overlay(.white.opacity(0.10))
+                                        .padding(.horizontal, index == 0 ? 12 : 0)
+                                        .background(index == 0 ? Color.white.opacity(0.09) : .clear,
+                                                    in: RoundedRectangle(cornerRadius: 12,
+                                                                         style: .continuous))
+                                        if index > 0 {
+                                            Divider().overlay(.white.opacity(0.10))
+                                        }
                                     }
                                 }
                                 .padding(.bottom, 96)
@@ -450,6 +497,7 @@ struct QueueView: View {
                 }
             }
         }
+        .edgeSwipeBack(onBack)
         .task {
             if isActive { await reload() }
         }

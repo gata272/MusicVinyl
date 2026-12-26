@@ -64,6 +64,7 @@ struct TurntableView: View {
         GeometryReader { geo in
             let s = min(geo.size.width, geo.size.height)
             ZStack {
+                deck(size: s)
                 if showJacket, !jacketFront {
                     jacket(size: s * 0.82)
                         .rotationEffect(.degrees(-1.5))
@@ -135,6 +136,39 @@ struct TurntableView: View {
         .aspectRatio(1, contentMode: .fit)
     }
 
+    // MARK: - 筐体
+
+    /// ターンテーブルの天板。ジャケットと盤をひとつの製品として
+    /// まとめ、背景のぼかしから浮かせる。操作は受けない。
+    private func deck(size s: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: s * 0.055, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [Color(white: 0.15), Color(white: 0.075), Color(white: 0.05)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                // 上縁の細い光
+                RoundedRectangle(cornerRadius: s * 0.055, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.03)],
+                                       startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1)
+            )
+            .overlay(alignment: .topLeading) {
+                // 電源ランプ（唯一の強調色、小さく）
+                Circle()
+                    .fill(MVTheme.accent)
+                    .frame(width: 5, height: 5)
+                    .shadow(color: MVTheme.accent.opacity(0.8), radius: 4)
+                    .padding(s * 0.035)
+            }
+            .shadow(color: .black.opacity(0.55), radius: s * 0.06, y: s * 0.03)
+            .frame(width: s * 0.985, height: s * 0.985)
+            .allowsHitTesting(false)
+    }
+
     // MARK: - ジャケット
 
     private func jacket(size: CGFloat) -> some View {
@@ -153,17 +187,16 @@ struct TurntableView: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(
-            LinearGradient(colors: [.white.opacity(0.22), .clear, .clear],
-                           startPoint: .topLeading, endPoint: .center)
+        .jacketFinish()
+        .overlay(alignment: .leading) {
+            // 背表紙側の折り目。立てかけた紙ジャケットの厚みを出す
+            LinearGradient(colors: [.black.opacity(0.38), .white.opacity(0.10), .clear],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(width: size * 0.045)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(0.55), radius: 24, x: 0, y: 14)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.60), radius: 28, x: 0, y: 16)
         .contentShape(Rectangle())
         .onTapGesture { jacketFront.toggle() }
     }
@@ -174,6 +207,24 @@ struct TurntableView: View {
         let center = CGPoint(x: centerRatio.x * s, y: centerRatio.y * s)
         let diameter = radiusRatio * 2 * s
         return ZStack {
+            // プラッターのマットと盤の落影。盤が浮いて見えないよう
+            // 盤より一回り大きい静かな円を敷く（回転しない）
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [Color(white: 0.16), Color(white: 0.07)],
+                        center: UnitPoint(x: 0.42, y: 0.38),
+                        startRadius: diameter * 0.1, endRadius: diameter * 0.56
+                    )
+                )
+                .frame(width: diameter * 1.055, height: diameter * 1.055)
+                .overlay(
+                    Circle().strokeBorder(.white.opacity(0.09), lineWidth: 1)
+                        .frame(width: diameter * 1.055, height: diameter * 1.055)
+                )
+                .shadow(color: .black.opacity(0.65), radius: diameter * 0.055,
+                        x: 0, y: diameter * 0.035)
+                .allowsHitTesting(false)
             // 回る部分
             ZStack {
                 discBaseFramed(diameter: diameter)
@@ -196,6 +247,32 @@ struct TurntableView: View {
                     .init(color: .clear, location: 1.00)], center: .center))
                 .frame(width: diameter, height: diameter)
                 .blendMode(.screen)
+                .allowsHitTesting(false)
+            // 斜めの柔らかい反射帯。光源は左上ひとつに統一する
+            Circle()
+                .fill(LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.10), location: 0),
+                        .init(color: .white.opacity(0.02), location: 0.30),
+                        .init(color: .clear, location: 0.52),
+                        .init(color: .black.opacity(0.14), location: 1),
+                    ],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                .frame(width: diameter, height: diameter)
+                .blendMode(.screen)
+                .allowsHitTesting(false)
+            // 外周の縁の光（上側だけ明るい）
+            Circle()
+                .strokeBorder(
+                    AngularGradient(stops: [
+                        .init(color: .white.opacity(0.05), location: 0),
+                        .init(color: .black.opacity(0.55), location: 0.25),
+                        .init(color: .white.opacity(0.05), location: 0.50),
+                        .init(color: .white.opacity(0.34), location: 0.75),
+                        .init(color: .white.opacity(0.05), location: 1),
+                    ], center: .center),
+                    lineWidth: 1.5)
+                .frame(width: diameter, height: diameter)
                 .allowsHitTesting(false)
             Circle()
                 .strokeBorder(.black.opacity(0.7), lineWidth: 1.5)
@@ -410,6 +487,15 @@ struct TurntableView: View {
             while r > inner {
                 let isBand = i % 14 == 13 // 曲間の帯
                 let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+                if isBand {
+                    // 帯は溝のない平らな部分として暗く落とす
+                    context.stroke(
+                        Path(ellipseIn: rect),
+                        with: .color(style == .whiteMarble
+                                     ? .black.opacity(0.14) : .black.opacity(0.30)),
+                        lineWidth: 3.6
+                    )
+                }
                 context.stroke(
                     Path(ellipseIn: rect),
                     with: .color(grooveColor(isBand: isBand, index: i)),
@@ -417,6 +503,17 @@ struct TurntableView: View {
                 )
                 r -= isBand ? 5 : 2.6
                 i += 1
+            }
+            // リードイン（外周）とランアウト（ラベル手前）の太い溝
+            for ringR in [diameter * 0.492, inner + diameter * 0.012] {
+                let rect = CGRect(x: center.x - ringR, y: center.y - ringR,
+                                  width: ringR * 2, height: ringR * 2)
+                context.stroke(
+                    Path(ellipseIn: rect),
+                    with: .color(style == .whiteMarble
+                                 ? .black.opacity(0.16) : .white.opacity(0.10)),
+                    lineWidth: 1.4
+                )
             }
         }
         .frame(width: diameter, height: diameter)
@@ -474,13 +571,29 @@ struct TurntableView: View {
                     .frame(width: labelDiameter * 0.92, height: labelDiameter * 0.92)
                 labelText(color: labelTextColor, labelDiameter: labelDiameter)
             }
+            // 紙ラベルの同心円の刷り目と、上の光
+            ForEach([CGFloat(0.96), CGFloat(0.88)], id: \.self) { ratio in
+                Circle()
+                    .strokeBorder(.black.opacity(0.13), lineWidth: 0.8)
+                    .frame(width: labelDiameter * ratio,
+                           height: labelDiameter * ratio)
+            }
+            Circle()
+                .fill(LinearGradient(colors: [.white.opacity(0.13), .clear],
+                                     startPoint: .top, endPoint: .center))
+                .frame(width: labelDiameter, height: labelDiameter)
+                .blendMode(.screen)
             Circle()
                 .strokeBorder(.black.opacity(0.35), lineWidth: 1)
                 .frame(width: labelDiameter, height: labelDiameter)
-            // センターホール
+            // センターホール（内側の影つき）
             Circle()
                 .fill(Color(white: 0.08))
                 .frame(width: diameter * 0.045, height: diameter * 0.045)
+                .overlay(
+                    Circle().strokeBorder(.black.opacity(0.6), lineWidth: 1)
+                        .frame(width: diameter * 0.045, height: diameter * 0.045)
+                )
         }
         .allowsHitTesting(false)
     }
