@@ -307,7 +307,7 @@ struct LibraryView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 2)], spacing: 2) {
                 ForEach(list) { item in
-                    PullSource(onTap: { frame in onSelect(item, frame, false, 0, false) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") content: {
+                    PullSource(onTap: { frame in onSelect(item, frame, false, 0, false) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") {
                         jacketImage(item)
                             .aspectRatio(1, contentMode: .fit)
                             .overlay {
@@ -366,7 +366,7 @@ struct LibraryView: View {
                             + itemHeight / 2 - shelfScrollOffset
                         let half = max(geo.size.height / 2, 1)
                         let t = max(-1, min(1, Double((centerY - half) / half)))
-                        PullSource(onTap: { frame in onSelect(item, frame, true, t, false) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") content: {
+                        PullSource(onTap: { frame in onSelect(item, frame, true, t, false) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") {
                             ShelfTilt(t: t) {
                                 shelfItem(item, width: width, t: t)
                             }
@@ -492,7 +492,7 @@ struct LibraryView: View {
                         + itemWidth / 2 - shelfScrollOffset
                     let half = max(geo.size.width / 2, 1)
                     let t = max(-1, min(1, Double((centerX - half) / half)))
-                    PullSource(onTap: { frame in onSelect(item, frame, true, t, true) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") content: {
+                    PullSource(onTap: { frame in onSelect(item, frame, true, t, true) }, accessibilityLabel: "\(item.name)、\(item.subtitle)", accessibilityHint: "詳細を開く") {
                         ShelfTilt(t: t, horizontal: true) {
                             shelfItemHorizontal(item, height: height, t: t)
                         }
