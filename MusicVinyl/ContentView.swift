@@ -7,6 +7,8 @@ struct ContentView: View {
     @StateObject private var engine = SpinEngine()
 
     @AppStorage("discStyle") private var discStyleRaw = DiscStyle.auto.rawValue
+    @AppStorage("centerLabelStyle") private var centerLabelRaw = CenterLabelStyle.auto.rawValue
+    @AppStorage("pictureCenterStyle") private var pictureCenterRaw = PictureCenterStyle.full.rawValue
     @AppStorage("spinSpeed") private var spinSpeed = 200.0 // 度/秒（33⅓rpm）
     @AppStorage("showLyrics") private var showLyrics = true
     @AppStorage("showJacket") private var showJacket = true
@@ -111,6 +113,8 @@ struct ContentView: View {
     @State private var detailJacketBox = FrameBox()
 
     private var discStyle: DiscStyle { DiscStyle(rawValue: discStyleRaw) ?? .auto }
+    private var centerLabelStyle: CenterLabelStyle { CenterLabelStyle(rawValue: centerLabelRaw) ?? .auto }
+    private var pictureCenterStyle: PictureCenterStyle { PictureCenterStyle(rawValue: pictureCenterRaw) ?? .full }
 
     var body: some View {
         // 全画面を画面サイズに固定する。隠れた画面（ライブラリ等の
@@ -348,6 +352,8 @@ struct ContentView: View {
             SettingsView(
                 spotify: spotify,
                 discStyleRaw: $discStyleRaw,
+                centerLabelRaw: $centerLabelRaw,
+                pictureCenterRaw: $pictureCenterRaw,
                 spinSpeed: $spinSpeed,
                 showLyrics: $showLyrics,
                 showJacket: $showJacket
@@ -530,6 +536,8 @@ struct ContentView: View {
             artwork: spotify.artwork,
             artworkAverage: spotify.artworkAverage,
             discStyle: discStyle,
+            centerLabelStyle: centerLabelStyle,
+            pictureCenterStyle: pictureCenterStyle,
             trackTitle: spotify.track?.title ?? "",
             trackArtist: spotify.track?.artist ?? "",
             albumName: spotify.track?.albumName ?? "",
@@ -1590,6 +1598,8 @@ struct SpineQuadModifier: AnimatableModifier {
 private struct SettingsView: View {
     @ObservedObject var spotify: SpotifyClient
     @Binding var discStyleRaw: String
+    @Binding var centerLabelRaw: String
+    @Binding var pictureCenterRaw: String
     @Binding var spinSpeed: Double
     @Binding var showLyrics: Bool
     @Binding var showJacket: Bool
@@ -1617,6 +1627,16 @@ private struct SettingsView: View {
                 Section("盤") {
                     Picker("デザイン", selection: $discStyleRaw) {
                         ForEach(DiscStyle.allCases) { style in
+                            Text(style.rawValue).tag(style.rawValue)
+                        }
+                    }
+                    Picker("中心ラベル", selection: $centerLabelRaw) {
+                        ForEach(CenterLabelStyle.allCases) { style in
+                            Text(style.rawValue).tag(style.rawValue)
+                        }
+                    }
+                    Picker("ピクチャーの中心", selection: $pictureCenterRaw) {
+                        ForEach(PictureCenterStyle.allCases) { style in
                             Text(style.rawValue).tag(style.rawValue)
                         }
                     }
