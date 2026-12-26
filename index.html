@@ -1,0 +1,1287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14100b">
+<title>MusicVinyl</title>
+<style>
+  :root{
+    --bg:#14100b;
+    --bg2:#1d1710;
+    --panel:rgba(255,244,224,.055);
+    --panel2:rgba(255,244,224,.09);
+    --line:rgba(255,214,150,.14);
+    --text:#f5ecdc;
+    --sub:rgba(245,236,220,.62);
+    --faint:rgba(245,236,220,.38);
+    --amber:#e8a33d;
+    --amber2:#f4c26b;
+    --amber-soft:rgba(232,163,61,.16);
+    --danger:#ff6b5e;
+    --radius:18px;
+    --safe-t:env(safe-area-inset-top,0px);
+    --safe-b:env(safe-area-inset-bottom,0px);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+    background:
+      radial-gradient(120% 70% at 50% -10%,#3a2a16 0%,transparent 55%),
+      radial-gradient(90% 60% at 85% 110%,#2b1f10 0%,transparent 60%),
+      linear-gradient(180deg,var(--bg2),var(--bg) 40%);
+    color:var(--text);
+    min-height:100dvh;
+    overflow-x:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;padding:0}
+  button:active{transform:scale(.96)}
+  button{transition:transform .15s ease-out,opacity .15s}
+  input{font:inherit}
+
+  .app{
+    max-width:560px;margin:0 auto;
+    padding:calc(var(--safe-t) + 10px) 16px calc(var(--safe-b) + 20px);
+    display:flex;flex-direction:column;gap:14px;
+  }
+
+  /* ---------- ヘッダー ---------- */
+  header{display:flex;align-items:center;gap:10px;min-height:44px}
+  .logo{
+    width:34px;height:34px;border-radius:50%;flex:none;position:relative;
+    background:radial-gradient(circle,#e8a33d 0 22%,#111 23% 62%,#2a2a2a 63% 68%,#0c0c0c 69%);
+    box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.08);
+  }
+  .logo::after{content:"";position:absolute;inset:46%;border-radius:50%;background:#14100b}
+  h1{font-size:19px;font-weight:700;letter-spacing:.02em;margin:0}
+  h1 span{color:var(--amber2)}
+  .spacer{flex:1}
+  .icon-btn{
+    width:44px;height:44px;border-radius:50%;display:grid;place-items:center;
+    background:var(--panel);border:1px solid var(--line);color:var(--sub);flex:none;
+  }
+  .icon-btn svg{width:20px;height:20px}
+  .conn-dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+  .conn-dot.on{background:#5fd06a;box-shadow:0 0 8px rgba(95,208,106,.8)}
+
+  /* ---------- ターンテーブル ---------- */
+  .stage{
+    position:relative;
+    display:flex;justify-content:center;
+    padding:6px 0 2px;
+  }
+  .deck{
+    position:relative;
+    width:min(88vw,420px);
+    aspect-ratio:1;
+  }
+  /* 盤の影と反射床 */
+  .deck::before{
+    content:"";position:absolute;inset:4% 2% -2%;
+    border-radius:50%;
+    background:radial-gradient(50% 50% at 50% 50%,rgba(0,0,0,.75),transparent 72%);
+    filter:blur(14px);
+  }
+  .platter{
+    position:absolute;inset:0;border-radius:50%;
+    background:
+      radial-gradient(circle at 50% 50%,#26221d 0 96%,#171310 100%);
+    box-shadow:
+      inset 0 0 0 1px rgba(255,225,180,.10),
+      inset 0 2px 3px rgba(255,255,255,.07),
+      0 18px 44px rgba(0,0,0,.6);
+  }
+  /* ストロボドット風の外周リング（回転に追従） */
+  .strobe{
+    position:absolute;inset:1.6%;border-radius:50%;
+    background:repeating-conic-gradient(rgba(244,194,107,.5) 0deg .7deg,transparent .7deg 6deg);
+    -webkit-mask:radial-gradient(circle,transparent 0 96.5%,#000 97%);
+            mask:radial-gradient(circle,transparent 0 96.5%,#000 97%);
+    opacity:.55;
+  }
+  .vinyl{
+    position:absolute;inset:5.5%;border-radius:50%;
+    background:
+      repeating-radial-gradient(circle at 50% 50%,
+        #0a0a0a 0 2px,#161616 2px 3px,#080808 3px 5px);
+    box-shadow:
+      inset 0 0 0 1px rgba(255,255,255,.06),
+      inset 0 0 34px rgba(0,0,0,.9),
+      0 6px 22px rgba(0,0,0,.65);
+    will-change:transform;
+  }
+  /* 溝の帯（曲の区切りっぽい明るい輪） */
+  .vinyl .bands{
+    position:absolute;inset:0;border-radius:50%;
+    background:
+      radial-gradient(circle,transparent 0 34%,rgba(255,255,255,.045) 34.5% 35%,transparent 35.5%),
+      radial-gradient(circle,transparent 0 52%,rgba(255,255,255,.04) 52.5% 53%,transparent 53.5%),
+      radial-gradient(circle,transparent 0 70%,rgba(255,255,255,.05) 70.5% 71%,transparent 71.5%),
+      radial-gradient(circle,transparent 0 86%,rgba(255,255,255,.06) 86.5% 87%,transparent 87.5%);
+  }
+  /* 固定された光の反射（盤は回っても光は動かない） */
+  .sheen{
+    position:absolute;inset:5.5%;border-radius:50%;pointer-events:none;
+    background:
+      conic-gradient(from 205deg at 50% 50%,
+        transparent 0deg,rgba(255,236,200,.14) 18deg,rgba(255,236,200,.02) 42deg,
+        transparent 70deg,transparent 180deg,
+        rgba(255,220,170,.10) 198deg,rgba(255,220,170,.015) 224deg,transparent 252deg);
+    -webkit-mask:radial-gradient(circle,transparent 0 17%,#000 24%);
+            mask:radial-gradient(circle,transparent 0 17%,#000 24%);
+    mix-blend-mode:screen;
+  }
+  .sheen2{
+    position:absolute;inset:5.5%;border-radius:50%;pointer-events:none;
+    background:radial-gradient(60% 42% at 32% 22%,rgba(255,240,210,.10),transparent 70%);
+    mix-blend-mode:screen;
+  }
+  /* 中心ラベル（ジャケット円形） */
+  .label{
+    position:absolute;left:50%;top:50%;
+    width:33%;aspect-ratio:1;border-radius:50%;
+    transform:translate(-50%,-50%);
+    overflow:hidden;
+    box-shadow:
+      0 0 0 2px rgba(0,0,0,.55),
+      0 0 0 3px rgba(244,194,107,.28),
+      inset 0 0 18px rgba(0,0,0,.35);
+    background:#333;
+  }
+  .label .jacket{
+    position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;
+  }
+  .label .demo-jacket{
+    position:absolute;inset:0;
+    background:
+      radial-gradient(90% 90% at 30% 25%,#f7d08a 0%,transparent 55%),
+      radial-gradient(120% 120% at 78% 82%,#8a4b16 0%,transparent 60%),
+      conic-gradient(from 40deg,#c47a24,#7a4413,#e8a33d,#5e340d,#c47a24);
+  }
+  .label .demo-jacket::after{
+    content:"MusicVinyl";position:absolute;left:0;right:0;top:60%;
+    text-align:center;font-size:11px;font-weight:700;letter-spacing:.14em;
+    color:rgba(255,248,232,.92);text-shadow:0 1px 4px rgba(0,0,0,.5);
+  }
+  .label .hole{
+    position:absolute;left:50%;top:50%;width:9%;aspect-ratio:1;border-radius:50%;
+    transform:translate(-50%,-50%);
+    background:radial-gradient(circle,#3d362c 0 55%,#0d0b08 100%);
+    box-shadow:inset 0 1px 2px rgba(255,255,255,.35),0 0 0 1px rgba(0,0,0,.6);
+  }
+  /* 回転体（盤＋ラベル＋ストロボ）をまとめて回す */
+  .rotor{position:absolute;inset:0;will-change:transform}
+  .rotor .label{transform:translate(-50%,-50%)}
+
+  /* ---------- トーンアーム ---------- */
+  .arm-wrap{
+    position:absolute;top:-2%;right:-1%;
+    width:52%;aspect-ratio:1;
+    pointer-events:none;
+    filter:drop-shadow(0 10px 14px rgba(0,0,0,.55));
+  }
+  .arm{
+    position:absolute;inset:0;
+    transform-origin:82% 18%;
+    will-change:transform;
+  }
+  .arm svg{width:100%;height:100%;overflow:visible;display:block}
+
+  /* ---------- トラック情報 ---------- */
+  .track{text-align:center;padding:2px 8px 0}
+  .track .title{
+    font-size:20px;font-weight:700;line-height:1.3;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .track .artist{
+    margin-top:3px;font-size:14px;color:var(--amber2);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .track .album{
+    margin-top:2px;font-size:12px;color:var(--faint);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .demo-badge{
+    display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;
+    font-size:11px;font-weight:600;color:var(--amber2);
+    background:var(--amber-soft);border:1px solid rgba(232,163,61,.35);
+  }
+
+  /* ---------- 歌詞（現在行） ---------- */
+  .lyric-now{
+    text-align:center;min-height:52px;padding:6px 14px;
+    display:flex;flex-direction:column;justify-content:center;gap:2px;
+    border-radius:var(--radius);
+  }
+  .lyric-now .cur{
+    font-size:16px;font-weight:600;line-height:1.45;color:var(--text);
+    transition:opacity .25s;
+  }
+  .lyric-now .next{
+    font-size:12.5px;color:var(--faint);line-height:1.4;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .lyric-now.empty .cur{font-size:13px;font-weight:400;color:var(--faint)}
+
+  /* ---------- シーク ---------- */
+  .seek{padding:0 4px}
+  .seek input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:32px;background:transparent;display:block;
+  }
+  .seek input[type=range]::-webkit-slider-runnable-track{
+    height:5px;border-radius:3px;
+    background:linear-gradient(90deg,var(--amber) var(--fill,0%),rgba(255,240,214,.16) var(--fill,0%));
+  }
+  .seek input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:18px;height:18px;border-radius:50%;margin-top:-6.5px;
+    background:#fff6e6;border:2px solid var(--amber);
+    box-shadow:0 2px 8px rgba(0,0,0,.5);
+  }
+  .seek input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:rgba(255,240,214,.16)}
+  .seek input[type=range]::-moz-range-progress{height:5px;border-radius:3px;background:var(--amber)}
+  .seek input[type=range]::-moz-range-thumb{
+    width:15px;height:15px;border-radius:50%;background:#fff6e6;border:2px solid var(--amber);
+  }
+  .times{
+    display:flex;justify-content:space-between;
+    font-size:11.5px;color:var(--sub);font-variant-numeric:tabular-nums;
+    margin-top:-4px;
+  }
+
+  /* ---------- 操作 ---------- */
+  .controls{
+    display:flex;align-items:center;justify-content:center;gap:26px;
+    padding:2px 0 4px;
+  }
+  .ctl{
+    width:56px;height:56px;border-radius:50%;display:grid;place-items:center;
+    color:var(--text);
+  }
+  .ctl svg{width:30px;height:30px}
+  .ctl.main{
+    width:76px;height:76px;
+    background:linear-gradient(160deg,var(--amber2),var(--amber) 60%,#c97f22);
+    color:#241708;
+    box-shadow:0 10px 26px rgba(232,163,61,.35),inset 0 1px 0 rgba(255,255,255,.55);
+  }
+  .ctl.main svg{width:34px;height:34px}
+  .ctl:disabled{opacity:.35}
+
+  /* ---------- パネル共通 ---------- */
+  .panel{
+    background:var(--panel);border:1px solid var(--line);
+    border-radius:var(--radius);padding:14px;
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  }
+  .panel h2{font-size:14px;font-weight:700;margin:0 0 4px}
+  .panel p{font-size:12.5px;color:var(--sub);line-height:1.65;margin:0}
+  .panel .row{display:flex;gap:8px;margin-top:10px}
+  .text-input{
+    flex:1;min-width:0;height:46px;padding:0 13px;border-radius:12px;
+    background:rgba(0,0,0,.32);border:1px solid var(--line);color:var(--text);
+    outline:none;font-size:14px;
+  }
+  .text-input:focus{border-color:var(--amber)}
+  .text-input::placeholder{color:var(--faint)}
+  .primary-btn{
+    height:46px;padding:0 18px;border-radius:12px;flex:none;
+    background:linear-gradient(160deg,var(--amber2),var(--amber));
+    color:#241708;font-weight:700;font-size:14px;
+    box-shadow:0 6px 18px rgba(232,163,61,.3);
+  }
+  .ghost-btn{
+    height:40px;padding:0 14px;border-radius:11px;font-size:13px;font-weight:600;
+    background:var(--panel2);border:1px solid var(--line);color:var(--sub);
+  }
+  .ghost-btn.danger{color:var(--danger)}
+  .redirect-note{
+    margin-top:10px;font-size:11.5px;color:var(--faint);line-height:1.6;word-break:break-all;
+  }
+  .redirect-note code{
+    color:var(--amber2);background:rgba(0,0,0,.3);padding:1px 6px;border-radius:6px;
+    font-size:11px;user-select:all;
+  }
+  .hidden{display:none !important}
+
+  /* ---------- ライブラリ ---------- */
+  .lib-head{display:flex;align-items:center;gap:8px}
+  .lib-head h2{flex:1}
+  .tabs{
+    display:flex;background:rgba(0,0,0,.3);border:1px solid var(--line);
+    border-radius:999px;padding:3px;gap:2px;
+  }
+  .tabs button{
+    padding:7px 16px;border-radius:999px;font-size:13px;font-weight:600;color:var(--sub);
+    min-height:36px;
+  }
+  .tabs button.active{background:var(--amber);color:#241708}
+  .grid{
+    display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));
+    gap:14px 12px;margin-top:14px;
+  }
+  .card{text-align:left;min-width:0}
+  .card .art{
+    position:relative;aspect-ratio:1;border-radius:12px;overflow:hidden;
+    background:#2a2118;box-shadow:0 8px 20px rgba(0,0,0,.45);
+  }
+  .card .art img{width:100%;height:100%;object-fit:cover;display:block}
+  .card .art .noart{
+    position:absolute;inset:0;display:grid;place-items:center;
+    font-size:30px;color:var(--amber2);
+    background:conic-gradient(from 30deg,#3a2a16,#241a0e,#4a3517,#241a0e,#3a2a16);
+  }
+  .card .art .play-hint{
+    position:absolute;right:7px;bottom:7px;width:32px;height:32px;border-radius:50%;
+    display:grid;place-items:center;
+    background:rgba(20,14,6,.72);color:var(--amber2);
+    opacity:0;transition:opacity .2s;backdrop-filter:blur(4px);
+  }
+  .card:active .play-hint,.card:hover .play-hint{opacity:1}
+  .card .play-hint svg{width:15px;height:15px;margin-left:2px}
+  .card .name{
+    margin-top:7px;font-size:13px;font-weight:600;line-height:1.35;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  }
+  .card .sub{
+    margin-top:2px;font-size:11.5px;color:var(--sub);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .lib-empty{text-align:center;color:var(--faint);font-size:13px;padding:26px 10px;line-height:1.7}
+  .more-btn{width:100%;margin-top:14px}
+
+  /* ---------- トースト ---------- */
+  .toast{
+    position:fixed;left:50%;bottom:calc(var(--safe-b) + 18px);
+    transform:translate(-50%,16px);z-index:60;
+    max-width:min(92vw,440px);padding:11px 16px;border-radius:13px;
+    background:rgba(38,29,18,.94);border:1px solid rgba(232,163,61,.4);
+    color:var(--text);font-size:13px;line-height:1.55;text-align:center;
+    box-shadow:0 14px 34px rgba(0,0,0,.55);
+    opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  .toast.error{border-color:rgba(255,107,94,.55)}
+
+  /* ---------- 全歌詞シート ---------- */
+  .sheet-back{
+    position:fixed;inset:0;z-index:50;background:rgba(8,5,2,.62);
+    opacity:0;pointer-events:none;transition:opacity .28s;
+  }
+  .sheet-back.show{opacity:1;pointer-events:auto}
+  .sheet{
+    position:fixed;left:0;right:0;bottom:0;z-index:51;
+    max-height:82dvh;display:flex;flex-direction:column;
+    background:linear-gradient(180deg,#241b10,#171208);
+    border-top:1px solid rgba(232,163,61,.35);
+    border-radius:22px 22px 0 0;
+    transform:translateY(105%);transition:transform .34s cubic-bezier(.32,.9,.3,1);
+    padding-bottom:var(--safe-b);
+  }
+  .sheet.show{transform:translateY(0)}
+  .sheet .grab{width:40px;height:5px;border-radius:3px;background:rgba(255,240,214,.28);margin:10px auto 2px}
+  .sheet-head{
+    display:flex;align-items:center;gap:10px;padding:8px 18px 10px;
+    border-bottom:1px solid var(--line);
+  }
+  .sheet-head .t{flex:1;min-width:0}
+  .sheet-head .t .a{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sheet-head .t .b{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lyrics-list{overflow-y:auto;padding:16px 22px 34px;-webkit-overflow-scrolling:touch}
+  .lyrics-list .line{
+    display:block;width:100%;text-align:left;
+    font-size:16.5px;line-height:1.5;font-weight:600;
+    color:rgba(245,236,220,.42);
+    padding:7px 10px;border-radius:10px;
+    transition:color .25s,background .25s;
+  }
+  .lyrics-list .line.now{color:var(--amber2);background:var(--amber-soft)}
+  .lyrics-list .line.plain{font-weight:400;font-size:15px;color:rgba(245,236,220,.72);cursor:default}
+  .lyrics-list .none{text-align:center;color:var(--faint);font-size:13.5px;padding:30px 0;line-height:1.8}
+
+  /* ---------- 横向き: 左に盤、右に操作パネル ---------- */
+  @media (orientation:landscape) and (max-height:560px){
+    .app{
+      max-width:none;height:100dvh;
+      flex-direction:row;align-items:stretch;gap:18px;
+      padding:calc(var(--safe-t) + 8px) 18px calc(var(--safe-b) + 10px);
+    }
+    .left-col{
+      flex:none;display:flex;flex-direction:column;justify-content:center;align-items:center;
+    }
+    .deck{width:min(88dvh,52vw)}
+    .right-col{
+      flex:1;min-width:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
+      display:flex;flex-direction:column;gap:12px;padding-right:2px;
+    }
+    header{min-height:36px}
+    .track{text-align:left;padding:0}
+    .lyric-now{text-align:left;align-items:flex-start;padding:4px 2px;min-height:46px}
+    .controls{justify-content:flex-start;gap:20px}
+    .ctl{width:50px;height:50px}
+    .ctl.main{width:66px;height:66px}
+    .grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .sheet,.toast{transition:none}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="left-col">
+    <div class="stage">
+      <div class="deck" id="deck">
+        <div class="platter"></div>
+        <div class="rotor" id="rotor">
+          <div class="strobe"></div>
+          <div class="vinyl"><div class="bands"></div></div>
+          <div class="label" id="label">
+            <div class="demo-jacket" id="demoJacket"></div>
+            <img class="jacket hidden" id="jacketImg" alt="">
+            <div class="hole"></div>
+          </div>
+        </div>
+        <div class="sheen"></div>
+        <div class="sheen2"></div>
+        <div class="arm-wrap">
+          <div class="arm" id="arm">
+            <svg viewBox="0 0 200 200" aria-hidden="true">
+              <!-- アームレスト側の影 -->
+              <line x1="164" y1="36" x2="66" y2="150" stroke="rgba(0,0,0,.45)" stroke-width="7" stroke-linecap="round"/>
+              <!-- 銀管 -->
+              <line x1="164" y1="36" x2="72" y2="144" stroke="url(#silver)" stroke-width="4.6" stroke-linecap="round"/>
+              <defs>
+                <linearGradient id="silver" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#f2f2f2"/>
+                  <stop offset=".45" stop-color="#9a9a9a"/>
+                  <stop offset=".62" stop-color="#e6e6e6"/>
+                  <stop offset="1" stop-color="#7c7c7c"/>
+                </linearGradient>
+                <radialGradient id="housing" cx=".35" cy=".3" r=".9">
+                  <stop offset="0" stop-color="#4a4a4a"/>
+                  <stop offset=".55" stop-color="#1b1b1b"/>
+                  <stop offset="1" stop-color="#050505"/>
+                </radialGradient>
+              </defs>
+              <!-- ヘッドシェル（無地の黒） -->
+              <g transform="translate(66 150) rotate(48)">
+                <rect x="-5" y="-4" width="26" height="11" rx="3.5" fill="#101010" stroke="rgba(255,255,255,.16)"/>
+                <rect x="14" y="5" width="3" height="7" rx="1.4" fill="#2c2c2c"/>
+              </g>
+              <!-- カウンターウェイト -->
+              <line x1="164" y1="36" x2="186" y2="12" stroke="#333" stroke-width="6" stroke-linecap="round"/>
+              <circle cx="189" cy="9" r="8.5" fill="url(#housing)" stroke="rgba(255,255,255,.14)"/>
+              <!-- 黒ハウジング -->
+              <circle cx="164" cy="36" r="21" fill="url(#housing)" stroke="rgba(255,225,180,.22)"/>
+              <circle cx="164" cy="36" r="12.5" fill="none" stroke="rgba(232,163,61,.55)" stroke-width="1.6"/>
+              <circle cx="164" cy="36" r="4.6" fill="#0a0a0a" stroke="rgba(255,255,255,.35)"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="right-col">
+    <header>
+      <div class="logo" aria-hidden="true"></div>
+      <h1>Music<span>Vinyl</span></h1>
+      <div class="spacer"></div>
+      <div class="conn-dot" id="connDot" title="接続状態"></div>
+      <button class="icon-btn" id="settingsBtn" aria-label="Spotify接続設定">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <circle cx="12" cy="12" r="3.2"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Spotify接続 -->
+    <section class="panel hidden" id="connectPanel">
+      <h2>Spotifyに接続</h2>
+      <p>Spotify Developer Dashboardで作ったアプリのClient IDを入れてください。PKCEフローで接続し、シークレットは使いません。</p>
+      <div class="row">
+        <input class="text-input" id="clientIdInput" type="text" inputmode="text"
+               autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="Client ID">
+        <button class="primary-btn" id="connectBtn">接続する</button>
+      </div>
+      <p class="redirect-note">
+        アプリのRedirect URIに、このURLをそのまま登録してください:<br>
+        <code id="redirectUriText"></code>
+      </p>
+      <div class="row hidden" id="disconnectRow">
+        <button class="ghost-btn danger" id="disconnectBtn">接続を解除する</button>
+      </div>
+    </section>
+
+    <!-- トラック -->
+    <section class="track">
+      <div class="title" id="trackTitle">MusicVinyl デモ</div>
+      <div class="artist" id="trackArtist">サンプル表示中</div>
+      <div class="album" id="trackAlbum">Spotifyに接続すると再生中の曲が盤に乗ります</div>
+      <div><span class="demo-badge" id="demoBadge">デモ表示</span></div>
+    </section>
+
+    <!-- 歌詞 -->
+    <button class="lyric-now empty" id="lyricNow" aria-label="歌詞を開く">
+      <span class="cur" id="lyricCur">歌詞はここに出ます</span>
+      <span class="next" id="lyricNext"></span>
+    </button>
+
+    <!-- シーク -->
+    <section class="seek">
+      <input type="range" id="seekBar" min="0" max="1000" value="0" aria-label="再生位置">
+      <div class="times"><span id="timeNow">0:00</span><span id="timeTotal">0:00</span></div>
+    </section>
+
+    <!-- 操作 -->
+    <section class="controls">
+      <button class="ctl" id="prevBtn" aria-label="前の曲">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2.4v14H6zM20 5.6v12.8c0 .8-.9 1.3-1.6.9L9.6 13a1.05 1.05 0 0 1 0-1.8l8.8-6.3c.7-.5 1.6 0 1.6.7z"/></svg>
+      </button>
+      <button class="ctl main" id="playBtn" aria-label="再生 / 一時停止">
+        <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.4v13.2c0 .8.9 1.3 1.6.9l10-6.6c.6-.4.6-1.4 0-1.8l-10-6.6C8.9 4.1 8 4.6 8 5.4z"/></svg>
+        <svg id="pauseIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg>
+      </button>
+      <button class="ctl" id="nextBtn" aria-label="次の曲">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.6 5H18v14h-2.4zM4 5.6v12.8c0 .8.9 1.3 1.6.9l8.8-6.3a1.05 1.05 0 0 0 0-1.8L5.6 4.9C4.9 4.4 4 4.9 4 5.6z"/></svg>
+      </button>
+    </section>
+
+    <!-- ライブラリ -->
+    <section class="panel hidden" id="libraryPanel">
+      <div class="lib-head">
+        <h2>ライブラリ</h2>
+        <div class="tabs" role="tablist">
+          <button id="tabAlbums" class="active" role="tab">アルバム</button>
+          <button id="tabPlaylists" role="tab">プレイリスト</button>
+        </div>
+      </div>
+      <div class="grid" id="libGrid"></div>
+      <div class="lib-empty hidden" id="libEmpty"></div>
+      <button class="ghost-btn more-btn hidden" id="libMore">もっと読み込む</button>
+    </section>
+  </div>
+</div>
+
+<!-- 全歌詞シート -->
+<div class="sheet-back" id="sheetBack"></div>
+<div class="sheet" id="lyricsSheet" role="dialog" aria-label="歌詞">
+  <div class="grab"></div>
+  <div class="sheet-head">
+    <div class="t">
+      <div class="a" id="sheetTitle">歌詞</div>
+      <div class="b" id="sheetArtist"></div>
+    </div>
+    <button class="icon-btn" id="sheetClose" aria-label="閉じる">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="lyrics-list" id="lyricsList"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ============================================================
+   MusicVinyl Pages版
+   - Spotify PKCE / 再生中表示 / 操作 / ライブラリ再生
+   - LRCLIB 同期歌詞
+   - 未接続時はデモ表示（盤は回る）
+   ============================================================ */
+const $ = (id) => document.getElementById(id);
+const SCOPES = [
+  "user-read-currently-playing",
+  "user-read-playback-state",
+  "user-modify-playback-state",
+  "user-library-read",
+  "playlist-read-private",
+].join(" ");
+const LS = {
+  clientId: "musicvinyl.clientId",
+  access: "musicvinyl.accessToken",
+  refresh: "musicvinyl.refreshToken",
+  expires: "musicvinyl.expiresAt",
+  verifier: "musicvinyl.pkceVerifier",
+};
+const REDIRECT_URI = location.origin + location.pathname;
+
+/* ---------------- 状態 ---------------- */
+const state = {
+  connected: false,
+  isPlaying: false,
+  track: null,          // {id,title,artist,album,image,durationMs}
+  progressMs: 0,
+  progressAt: 0,        // progressMs を取得した時刻
+  seeking: false,
+  demo: true,
+  demoPlaying: true,
+  demoProgress: 42000,
+  demoDuration: 214000,
+  lyrics: null,         // {lines:[{t,text}], plain:string} | null
+  lyricsFor: "",        // 取得済みトラックキー
+  lyricIndex: -1,
+  libTab: "albums",
+  libNext: { albums: null, playlists: null },
+  libLoaded: { albums: false, playlists: false },
+};
+
+/* ---------------- トースト ---------------- */
+let toastTimer = null;
+function toast(msg, isError) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.className = "toast show" + (isError ? " error" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = "toast"; }, 3600);
+}
+
+/* ---------------- 盤の回転（慣性） ---------------- */
+const rotor = $("rotor");
+const arm = $("arm");
+let angle = 0;
+let velocity = 0;                 // deg / sec
+const TARGET_VELOCITY = 33.333 / 60 * 360;  // 33⅓ rpm ≒ 200deg/s
+let lastFrame = performance.now();
+
+function currentProgressMs() {
+  if (state.demo) return state.demoProgress;
+  if (!state.track) return 0;
+  let p = state.progressMs;
+  if (state.isPlaying) p += performance.now() - state.progressAt;
+  return Math.min(p, state.track.durationMs || p);
+}
+function currentDurationMs() {
+  if (state.demo) return state.demoDuration;
+  return state.track ? state.track.durationMs : 0;
+}
+function isSpinning() {
+  return state.demo ? state.demoPlaying : state.isPlaying;
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  // 慣性: 目標速度へ指数関数的に近づく（加速は緩やか、減速は少し長め）
+  const target = isSpinning() ? TARGET_VELOCITY : 0;
+  const tau = target > velocity ? 1.15 : 1.7;   // 時定数（秒）
+  velocity += (target - velocity) * (1 - Math.exp(-dt / tau));
+  if (Math.abs(velocity) < 0.02 && target === 0) velocity = 0;
+  angle = (angle + velocity * dt) % 360;
+  rotor.style.transform = "rotate(" + angle.toFixed(2) + "deg)";
+
+  // デモ進行
+  if (state.demo && state.demoPlaying) {
+    state.demoProgress += dt * 1000;
+    if (state.demoProgress >= state.demoDuration) state.demoProgress = 0;
+  }
+
+  updateProgressUI();
+  updateArm();
+  updateLyricNow();
+  requestAnimationFrame(frame);
+}
+
+/* トーンアーム: 外周（再生開始）→ 内周（終了）へ少しずつ */
+function updateArm() {
+  const dur = currentDurationMs();
+  const ratio = dur > 0 ? Math.min(1, currentProgressMs() / dur) : 0;
+  // 針が盤の外（待機）→ 外周溝 → 内周。停止中は少し外へ戻す
+  const playing = isSpinning() || velocity > 8;
+  const rest = 37;             // 待機位置（盤の外）
+  const outer = 28;            // 外周溝
+  const inner = 1;             // 内周（ラベル手前）
+  const targetAngle = playing ? outer + (inner - outer) * ratio : rest + (outer - rest) * Math.min(1, velocity / TARGET_VELOCITY);
+  const cur = parseFloat(arm.dataset.angle || rest);
+  const next = cur + (targetAngle - cur) * 0.045;   // 滑らかに追従
+  arm.dataset.angle = next;
+  arm.style.transform = "rotate(" + next.toFixed(3) + "deg)";
+}
+
+/* ---------------- 進捗UI ---------------- */
+function fmtTime(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+function updateProgressUI() {
+  const dur = currentDurationMs();
+  const pos = currentProgressMs();
+  $("timeNow").textContent = fmtTime(pos);
+  $("timeTotal").textContent = fmtTime(dur);
+  if (!state.seeking) {
+    const bar = $("seekBar");
+    const ratio = dur > 0 ? pos / dur : 0;
+    bar.value = Math.round(ratio * 1000);
+    bar.style.setProperty("--fill", (ratio * 100).toFixed(2) + "%");
+  }
+  const playing = isSpinning();
+  $("playIcon").classList.toggle("hidden", playing);
+  $("pauseIcon").classList.toggle("hidden", !playing);
+}
+
+/* ---------------- Spotify PKCE ---------------- */
+function randomString(len) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+  const buf = new Uint8Array(len);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => chars[b % chars.length]).join("");
+}
+async function sha256Base64Url(text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  let bin = "";
+  new Uint8Array(digest).forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function startAuth() {
+  const clientId = $("clientIdInput").value.trim();
+  if (!clientId) { toast("Client IDを入れてください", true); return; }
+  localStorage.setItem(LS.clientId, clientId);
+  const verifier = randomString(96);
+  localStorage.setItem(LS.verifier, verifier);
+  const challenge = await sha256Base64Url(verifier);
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: "code",
+    redirect_uri: REDIRECT_URI,
+    code_challenge_method: "S256",
+    code_challenge: challenge,
+    scope: SCOPES,
+  });
+  location.href = "https://accounts.spotify.com/authorize?" + params.toString();
+}
+
+async function exchangeToken(body) {
+  const res = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(body).toString(),
+  });
+  if (!res.ok) throw new Error("token " + res.status);
+  const data = await res.json();
+  localStorage.setItem(LS.access, data.access_token);
+  if (data.refresh_token) localStorage.setItem(LS.refresh, data.refresh_token);
+  localStorage.setItem(LS.expires, String(Date.now() + (data.expires_in - 60) * 1000));
+  return data.access_token;
+}
+
+async function handleAuthCallback() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("code");
+  const error = params.get("error");
+  if (error) {
+    history.replaceState(null, "", REDIRECT_URI);
+    toast("Spotify接続がキャンセルされました", true);
+    return false;
+  }
+  if (!code) return false;
+  const verifier = localStorage.getItem(LS.verifier) || "";
+  const clientId = localStorage.getItem(LS.clientId) || "";
+  history.replaceState(null, "", REDIRECT_URI);
+  try {
+    await exchangeToken({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: REDIRECT_URI,
+      client_id: clientId,
+      code_verifier: verifier,
+    });
+    localStorage.removeItem(LS.verifier);
+    toast("Spotifyに接続しました");
+    return true;
+  } catch (e) {
+    toast("接続に失敗しました。Client IDとRedirect URIを確認してください", true);
+    return false;
+  }
+}
+
+async function accessToken() {
+  const token = localStorage.getItem(LS.access);
+  const expires = Number(localStorage.getItem(LS.expires) || 0);
+  if (token && Date.now() < expires) return token;
+  const refresh = localStorage.getItem(LS.refresh);
+  const clientId = localStorage.getItem(LS.clientId);
+  if (!refresh || !clientId) return null;
+  try {
+    return await exchangeToken({
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+      client_id: clientId,
+    });
+  } catch (e) {
+    return null;
+  }
+}
+
+async function api(path, options) {
+  const token = await accessToken();
+  if (!token) throw new Error("no-token");
+  const res = await fetch("https://api.spotify.com/v1" + path, {
+    method: (options && options.method) || "GET",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: options && options.body ? JSON.stringify(options.body) : undefined,
+  });
+  if (res.status === 204) return null;
+  if (res.status === 401) throw new Error("unauthorized");
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).error.message || ""; } catch (e) { /* ignore */ }
+    const err = new Error(detail || ("HTTP " + res.status));
+    err.status = res.status;
+    throw err;
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+function setConnected(on) {
+  state.connected = on;
+  state.demo = !on;
+  $("connDot").classList.toggle("on", on);
+  $("demoBadge").classList.toggle("hidden", on);
+  $("libraryPanel").classList.toggle("hidden", !on);
+  $("disconnectRow").classList.toggle("hidden", !on);
+  if (!on) showDemoTrack();
+}
+
+function disconnect() {
+  localStorage.removeItem(LS.access);
+  localStorage.removeItem(LS.refresh);
+  localStorage.removeItem(LS.expires);
+  state.track = null;
+  state.isPlaying = false;
+  state.libLoaded = { albums: false, playlists: false };
+  setConnected(false);
+  toast("接続を解除しました");
+}
+
+/* ---------------- 再生中トラック ---------------- */
+function showDemoTrack() {
+  $("trackTitle").textContent = "MusicVinyl デモ";
+  $("trackArtist").textContent = "サンプル表示中";
+  $("trackAlbum").textContent = "Spotifyに接続すると再生中の曲が盤に乗ります";
+  $("jacketImg").classList.add("hidden");
+  $("demoJacket").classList.remove("hidden");
+  state.lyrics = null;
+  state.lyricsFor = "";
+  state.lyricIndex = -1;
+  renderLyricsSheet();
+}
+
+function applyTrack(item, progressMs, isPlaying) {
+  const image = item.album && item.album.images && item.album.images.length
+    ? item.album.images[0].url : "";
+  const track = {
+    id: item.id,
+    uri: item.uri,
+    title: item.name,
+    artist: (item.artists || []).map((a) => a.name).join(", "),
+    album: item.album ? item.album.name : "",
+    image,
+    durationMs: item.duration_ms || 0,
+  };
+  const changed = !state.track || state.track.id !== track.id;
+  state.track = track;
+  state.progressMs = progressMs || 0;
+  state.progressAt = performance.now();
+  state.isPlaying = !!isPlaying;
+  if (changed) {
+    $("trackTitle").textContent = track.title;
+    $("trackArtist").textContent = track.artist;
+    $("trackAlbum").textContent = track.album;
+    if (image) {
+      $("jacketImg").src = image;
+      $("jacketImg").classList.remove("hidden");
+      $("demoJacket").classList.add("hidden");
+    } else {
+      $("jacketImg").classList.add("hidden");
+      $("demoJacket").classList.remove("hidden");
+    }
+    fetchLyrics(track);
+  }
+}
+
+async function pollPlayback() {
+  if (!state.connected) return;
+  try {
+    const data = await api("/me/player/currently-playing");
+    if (!data || !data.item) {
+      // 何も再生されていない: 最後に再生した曲を盤に残す
+      const recent = await api("/me/player/recently-played?limit=1").catch(() => null);
+      if (recent && recent.items && recent.items[0]) {
+        applyTrack(recent.items[0].track, 0, false);
+      } else if (!state.track) {
+        $("trackTitle").textContent = "再生中の曲はありません";
+        $("trackArtist").textContent = "Spotifyで曲を再生してください";
+        $("trackAlbum").textContent = "";
+      }
+      state.isPlaying = false;
+      return;
+    }
+    applyTrack(data.item, data.progress_ms, data.is_playing);
+  } catch (e) {
+    if (e.message === "unauthorized" || e.message === "no-token") {
+      disconnect();
+      toast("接続が切れました。もう一度接続してください", true);
+    }
+  }
+}
+
+/* ---------------- 操作 ---------------- */
+async function playerCommand(path, method, body) {
+  try {
+    await api(path, { method: method || "PUT", body });
+    setTimeout(pollPlayback, 350);
+    setTimeout(pollPlayback, 1200);
+  } catch (e) {
+    if (e.status === 404) {
+      toast("再生できるデバイスがありません。Spotifyアプリで一度再生してください", true);
+    } else if (e.status === 403) {
+      toast("この操作はSpotify Premiumで使えます", true);
+    } else {
+      toast("操作に失敗しました: " + e.message, true);
+    }
+    pollPlayback();
+  }
+}
+
+$("playBtn").addEventListener("click", () => {
+  if (state.demo) { state.demoPlaying = !state.demoPlaying; return; }
+  if (state.isPlaying) {
+    state.isPlaying = false;   // 盤をすぐ減速させる
+    playerCommand("/me/player/pause");
+  } else {
+    state.isPlaying = true;
+    state.progressAt = performance.now();
+    playerCommand("/me/player/play");
+  }
+});
+$("nextBtn").addEventListener("click", () => {
+  if (state.demo) { state.demoProgress = 0; return; }
+  playerCommand("/me/player/next", "POST");
+});
+$("prevBtn").addEventListener("click", () => {
+  if (state.demo) { state.demoProgress = 0; return; }
+  if (currentProgressMs() > 3000) {
+    playerCommand("/me/player/seek?position_ms=0");
+  } else {
+    playerCommand("/me/player/previous", "POST");
+  }
+});
+
+/* シークバー */
+const seekBar = $("seekBar");
+seekBar.addEventListener("input", () => {
+  state.seeking = true;
+  seekBar.style.setProperty("--fill", (seekBar.value / 10).toFixed(2) + "%");
+  $("timeNow").textContent = fmtTime(currentDurationMs() * seekBar.value / 1000);
+});
+seekBar.addEventListener("change", () => {
+  const pos = Math.round(currentDurationMs() * seekBar.value / 1000);
+  state.seeking = false;
+  if (state.demo) { state.demoProgress = pos; return; }
+  state.progressMs = pos;
+  state.progressAt = performance.now();
+  playerCommand("/me/player/seek?position_ms=" + pos);
+});
+
+/* ---------------- LRCLIB 歌詞 ---------------- */
+function parseLrc(lrc) {
+  const lines = [];
+  for (const raw of lrc.split("\n")) {
+    const m = raw.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s?(.*)$/);
+    if (m) {
+      lines.push({
+        t: (Number(m[1]) * 60 + Number(m[2])) * 1000,
+        text: m[3].trim(),
+      });
+    }
+  }
+  return lines.sort((a, b) => a.t - b.t);
+}
+
+async function fetchLyrics(track) {
+  const key = track.id || track.title + "|" + track.artist;
+  state.lyricsFor = key;
+  state.lyrics = null;
+  state.lyricIndex = -1;
+  renderLyricsSheet();
+  const params = new URLSearchParams({
+    artist_name: track.artist.split(",")[0].trim(),
+    track_name: track.title,
+    album_name: track.album || "",
+    duration: String(Math.round(track.durationMs / 1000)),
+  });
+  try {
+    const res = await fetch("https://lrclib.net/api/get?" + params.toString());
+    if (!res.ok) throw new Error("not found");
+    const data = await res.json();
+    if (state.lyricsFor !== key) return;   // 曲が変わっていたら捨てる
+    state.lyrics = {
+      lines: data.syncedLyrics ? parseLrc(data.syncedLyrics) : [],
+      plain: data.plainLyrics || "",
+      instrumental: !!data.instrumental,
+    };
+  } catch (e) {
+    if (state.lyricsFor !== key) return;
+    state.lyrics = { lines: [], plain: "", instrumental: false };
+  }
+  state.lyricIndex = -1;
+  renderLyricsSheet();
+}
+
+function updateLyricNow() {
+  const cur = $("lyricCur");
+  const next = $("lyricNext");
+  const box = $("lyricNow");
+  if (state.demo) {
+    box.classList.add("empty");
+    cur.textContent = "Spotifyに接続すると歌詞が出ます";
+    next.textContent = "";
+    return;
+  }
+  if (!state.lyrics) {
+    box.classList.add("empty");
+    cur.textContent = "歌詞を探しています…";
+    next.textContent = "";
+    return;
+  }
+  const lines = state.lyrics.lines;
+  if (!lines.length) {
+    box.classList.add("empty");
+    cur.textContent = state.lyrics.instrumental
+      ? "インストゥルメンタルです"
+      : (state.lyrics.plain ? "タップで歌詞を表示" : "歌詞が見つかりませんでした");
+    next.textContent = "";
+    return;
+  }
+  box.classList.remove("empty");
+  const pos = currentProgressMs();
+  let idx = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].t <= pos) idx = i; else break;
+  }
+  if (idx !== state.lyricIndex) {
+    state.lyricIndex = idx;
+    cur.textContent = idx >= 0 && lines[idx].text ? lines[idx].text : "♪";
+    const n = lines[idx + 1];
+    next.textContent = n && n.text ? n.text : "";
+    highlightSheetLine(idx);
+  }
+}
+
+/* 全歌詞シート */
+function renderLyricsSheet() {
+  const list = $("lyricsList");
+  list.innerHTML = "";
+  if (state.track) {
+    $("sheetTitle").textContent = state.track.title;
+    $("sheetArtist").textContent = state.track.artist;
+  } else {
+    $("sheetTitle").textContent = "歌詞";
+    $("sheetArtist").textContent = "";
+  }
+  if (!state.lyrics) {
+    list.innerHTML = '<div class="none">歌詞を探しています…</div>';
+    return;
+  }
+  const lines = state.lyrics.lines;
+  if (lines.length) {
+    lines.forEach((line, i) => {
+      const btn = document.createElement("button");
+      btn.className = "line";
+      btn.dataset.index = i;
+      btn.textContent = line.text || "♪";
+      btn.addEventListener("click", () => {
+        if (state.demo) return;
+        state.progressMs = line.t;
+        state.progressAt = performance.now();
+        playerCommand("/me/player/seek?position_ms=" + Math.round(line.t));
+      });
+      list.appendChild(btn);
+    });
+  } else if (state.lyrics.plain) {
+    state.lyrics.plain.split("\n").forEach((text) => {
+      const div = document.createElement("div");
+      div.className = "line plain";
+      div.textContent = text || " ";
+      list.appendChild(div);
+    });
+  } else {
+    list.innerHTML = '<div class="none">' +
+      (state.lyrics.instrumental ? "インストゥルメンタルです" : "歌詞が見つかりませんでした") +
+      "</div>";
+  }
+  highlightSheetLine(state.lyricIndex, true);
+}
+
+function highlightSheetLine(idx, instant) {
+  const list = $("lyricsList");
+  const prev = list.querySelector(".line.now");
+  if (prev) prev.classList.remove("now");
+  if (idx < 0) return;
+  const el = list.querySelector('.line[data-index="' + idx + '"]');
+  if (!el) return;
+  el.classList.add("now");
+  if ($("lyricsSheet").classList.contains("show")) {
+    el.scrollIntoView({ block: "center", behavior: instant ? "auto" : "smooth" });
+  }
+}
+
+function openSheet() {
+  renderLyricsSheet();
+  $("sheetBack").classList.add("show");
+  $("lyricsSheet").classList.add("show");
+  highlightSheetLine(state.lyricIndex, true);
+}
+function closeSheet() {
+  $("sheetBack").classList.remove("show");
+  $("lyricsSheet").classList.remove("show");
+}
+$("lyricNow").addEventListener("click", openSheet);
+$("sheetClose").addEventListener("click", closeSheet);
+$("sheetBack").addEventListener("click", closeSheet);
+
+/* ---------------- ライブラリ ---------------- */
+function libCard(item) {
+  const btn = document.createElement("button");
+  btn.className = "card";
+  const art = document.createElement("div");
+  art.className = "art";
+  if (item.image) {
+    const img = document.createElement("img");
+    img.src = item.image;
+    img.alt = "";
+    img.loading = "lazy";
+    art.appendChild(img);
+  } else {
+    const no = document.createElement("div");
+    no.className = "noart";
+    no.textContent = "♪";
+    art.appendChild(no);
+  }
+  const hint = document.createElement("div");
+  hint.className = "play-hint";
+  hint.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.4v13.2c0 .8.9 1.3 1.6.9l10-6.6c.6-.4.6-1.4 0-1.8l-10-6.6C8.9 4.1 8 4.6 8 5.4z"/></svg>';
+  art.appendChild(hint);
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = item.name;
+  const sub = document.createElement("div");
+  sub.className = "sub";
+  sub.textContent = item.sub;
+  btn.append(art, name, sub);
+  btn.addEventListener("click", () => playContext(item));
+  return btn;
+}
+
+async function playContext(item) {
+  toast("「" + item.name + "」を再生します");
+  await playerCommand("/me/player/play", "PUT", { context_uri: item.uri });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function loadLibrary(tab, append) {
+  const grid = $("libGrid");
+  const empty = $("libEmpty");
+  if (!append) {
+    grid.innerHTML = "";
+    empty.classList.add("hidden");
+    empty.textContent = "読み込み中…";
+    empty.classList.remove("hidden");
+  }
+  const path = append && state.libNext[tab]
+    ? state.libNext[tab].replace("https://api.spotify.com/v1", "")
+    : (tab === "albums" ? "/me/albums?limit=30" : "/me/playlists?limit=30");
+  try {
+    const data = await api(path);
+    state.libNext[tab] = data.next || null;
+    state.libLoaded[tab] = true;
+    const items = (data.items || []).map((entry) => {
+      if (tab === "albums") {
+        const a = entry.album;
+        return {
+          uri: a.uri,
+          name: a.name,
+          sub: (a.artists || []).map((x) => x.name).join(", "),
+          image: a.images && a.images.length ? a.images[0].url : "",
+        };
+      }
+      return {
+        uri: entry.uri,
+        name: entry.name,
+        sub: (entry.tracks ? entry.tracks.total + "曲" : "") +
+             (entry.owner && entry.owner.display_name ? " ・ " + entry.owner.display_name : ""),
+        image: entry.images && entry.images.length ? entry.images[0].url : "",
+      };
+    });
+    if (!append) grid.innerHTML = "";
+    items.forEach((item) => grid.appendChild(libCard(item)));
+    if (!grid.children.length) {
+      empty.textContent = tab === "albums"
+        ? "保存したアルバムはまだありません"
+        : "プレイリストはまだありません";
+      empty.classList.remove("hidden");
+    } else {
+      empty.classList.add("hidden");
+    }
+    $("libMore").classList.toggle("hidden", !state.libNext[tab]);
+  } catch (e) {
+    empty.textContent = "読み込めませんでした: " + e.message;
+    empty.classList.remove("hidden");
+  }
+}
+
+function switchTab(tab) {
+  state.libTab = tab;
+  $("tabAlbums").classList.toggle("active", tab === "albums");
+  $("tabPlaylists").classList.toggle("active", tab === "playlists");
+  if (state.libLoaded[tab]) {
+    // 読み込み済みでも表示を作り直すため再取得はせず、キャッシュ表示に切り替える代わりに再読み込み
+    loadLibrary(tab, false);
+  } else {
+    loadLibrary(tab, false);
+  }
+}
+$("tabAlbums").addEventListener("click", () => switchTab("albums"));
+$("tabPlaylists").addEventListener("click", () => switchTab("playlists"));
+$("libMore").addEventListener("click", () => loadLibrary(state.libTab, true));
+
+/* ---------------- 設定パネル ---------------- */
+$("settingsBtn").addEventListener("click", () => {
+  $("connectPanel").classList.toggle("hidden");
+});
+$("connectBtn").addEventListener("click", startAuth);
+$("disconnectBtn").addEventListener("click", disconnect);
+
+/* ---------------- 起動 ---------------- */
+async function init() {
+  $("redirectUriText").textContent = REDIRECT_URI;
+  const savedId = localStorage.getItem(LS.clientId) || "";
+  if (savedId) $("clientIdInput").value = savedId;
+
+  await handleAuthCallback();
+  const token = await accessToken();
+  if (token) {
+    setConnected(true);
+    $("connectPanel").classList.add("hidden");
+    await pollPlayback();
+    loadLibrary("albums", false);
+  } else {
+    setConnected(false);
+    $("connectPanel").classList.remove("hidden");
+  }
+  setInterval(pollPlayback, 3000);
+  requestAnimationFrame(frame);
+}
+init();
+</script>
+</body>
+</html>
