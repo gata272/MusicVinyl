@@ -296,19 +296,6 @@ struct TurntableView: View {
                 .strokeBorder(.black.opacity(0.7), lineWidth: 1.5)
                 .frame(width: diameter, height: diameter)
                 .allowsHitTesting(false)
-
-            // スピンドル
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [Color(white: 0.92), Color(white: 0.45)],
-                        center: UnitPoint(x: 0.35, y: 0.35),
-                        startRadius: 1, endRadius: diameter * 0.035
-                    )
-                )
-                .frame(width: diameter * 0.045, height: diameter * 0.045)
-                .shadow(color: .black.opacity(0.5), radius: 2, x: 0, y: 1)
-                .allowsHitTesting(false)
         }
         .frame(width: s, height: s)
         .contentShape(Circle().inset(by: -diameter * 0.02).path(in: CGRect(
@@ -540,7 +527,7 @@ struct TurntableView: View {
     private func label(diameter: CGFloat) -> some View {
         let isPicture = style == .picture
         let labelDiameter = diameter * (isPicture ? 0.26 : 0.46)
-        // ピクチャー全面ジャケットは中心ラベルなし（センターホールだけ）
+        // ピクチャー全面ジャケットは中心ラベルなし
         let showLabel = !(isPicture && pictureCenterStyle == .full)
         return ZStack {
             if showLabel {
@@ -582,14 +569,6 @@ struct TurntableView: View {
                     .strokeBorder(.black.opacity(0.35), lineWidth: 1)
                     .frame(width: labelDiameter, height: labelDiameter)
             }
-            // センターホール（内側の影つき）
-            Circle()
-                .fill(Color(white: 0.08))
-                .frame(width: diameter * 0.045, height: diameter * 0.045)
-                .overlay(
-                    Circle().strokeBorder(.black.opacity(0.6), lineWidth: 1)
-                        .frame(width: diameter * 0.045, height: diameter * 0.045)
-                )
         }
         .allowsHitTesting(false)
     }
