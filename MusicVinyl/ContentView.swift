@@ -516,8 +516,20 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity)
             VStack(spacing: 0) {
                 topBar
-                Spacer(minLength: 6)
                 trackInfo(compact: true, landscape: true)
+                // 空白にせず、残り高さいっぱいに歌詞を出す
+                // （過ぎた行も含め、画面サイズで表示量が変わる）
+                if showLyrics, let track = spotify.track {
+                    lyricWindow(track: track)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .onTapGesture { showFullLyrics = true }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("全歌詞を開く")
+                } else {
+                    Spacer(minLength: 6)
+                }
                 progressBar
                     .padding(.top, 10)
                 controls
@@ -673,8 +685,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(PressableStyle(scale: 0.99))
                 .accessibilityHint(track.albumID != nil ? "アルバム詳細を開く" : "")
-                // 横向きパネルでも現在の歌詞1部分を出し、タップで全面へ
-                if showLyrics && (!compact || landscape) {
+                // 横向きはパネル下のlyricWindowが受け持つ
+                if showLyrics && !compact && !landscape {
                     lyricLine(track: track)
                         .contentShape(Rectangle())
                         .onTapGesture { showFullLyrics = true }
@@ -780,6 +792,56 @@ struct ContentView: View {
             .padding(.top, 6)
             .animation(Motion.small, value: lyrics.currentIndex(progressMs: progress))
         }
+    }
+
+    /// 横向きパネル用: 残り高さに収まる分だけ歌詞を出す。
+    /// 過ぎた行は薄く、現在行を上から1/3あたりに置いて先も見せる。
+    /// iPhone横は数行、iPad横は十数行と画面サイズで表示量が変わる。
+    private func lyricWindow(track: TrackInfo) -> some View {
+        GeometryReader { geo in
+            TimelineView(.periodic(from: .now, by: 0.4)) { context in
+                let progress = track.interpolatedProgressMs(now: context.date)
+                let rowHeight: CGFloat = 34
+                let visible = max(2, Int(geo.size.height / rowHeight))
+                Group {
+                    if lyrics.trackID == track.id,
+                       case .synced(let lines) = lyrics.state, !lines.isEmpty {
+                        let current = lyrics.currentIndex(progressMs: progress) ?? 0
+                        // 現在行が上から1/3に来るよう窓を切り取る
+                        let start = min(max(0, current - visible / 3),
+                                        max(0, lines.count - visible))
+                        let end = min(lines.count, start + visible)
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(start..<end, id: \.self) { index in
+                                HStack(alignment: .center, spacing: 10) {
+                                    Capsule()
+                                        .fill(index == current
+                                              ? MVTheme.accent : .clear)
+                                        .frame(width: 3, height: 20)
+                                    Text(lines[index].text.isEmpty
+                                         ? "♪" : lines[index].text)
+                                        .font(.body.weight(
+                                            index == current ? .semibold : .regular))
+                                        .foregroundStyle(.white.opacity(
+                                            index == current ? 0.97
+                                                : index < current ? 0.32 : 0.55))
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(height: rowHeight)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .animation(Motion.small, value: current)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: geo.size.width, height: geo.size.height,
+                       alignment: .topLeading)
+            }
+        }
+        .padding(.top, 8)
     }
 
     // MARK: - プログレス
